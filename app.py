@@ -1145,19 +1145,28 @@ def extract_listings(html, base, fin, site):
 def collect_page(site, tmpl, ctx, fin):
     if site in ("QuintoAndar", "Pilar Homes") and "{tipo_path}" not in tmpl:
         tmpl += "{tipo_path}"
-    url = tmpl.format_map(ctx)
-    r = http_get(url)
-    if r.status_code >= 400:
-        raise RuntimeError(f"HTTP {r.status_code}{' (bloqueio)' if r.status_code in (403, 429) else ''}")
-    probe = norm(r.text[:3000]).replace("-", " ")
-    if any(h in probe for h in BLOCKED_HINTS):
-        raise RuntimeError("página anti-robô (captcha)")
-    return extract_listings(r.text[:3_000_000], str(r.url), fin, site), url
+    tries = [tmpl]
+    if "{tipo_path}" in tmpl:  # página filtrada por tipo às vezes vem sem dados embutidos: tenta também a página geral
+        tries.append(tmpl.replace("{tipo_path}", ""))
+    last = ""
+    for t in tries:
+        url = t.format_map(ctx)
+        r = http_get(url)
+        if r.status_code >= 400:
+            raise RuntimeError(f"HTTP {r.status_code}{' (bloqueio)' if r.status_code in (403, 429) else ''}")
+        probe = norm(r.text[:3000]).replace("-", " ")
+        if any(h in probe for h in BLOCKED_HINTS):
+            raise RuntimeError("página anti-robô (captcha)")
+        items = extract_listings(r.text[:3_000_000], str(r.url), fin, site)
+        if items:
+            return items, url + ("" if t == tries[0] else " [sem filtro de tipo]")
+        last = url
+    return [], last
 
 
 TIPO_PATH = {"apartamento": "/apartamento", "casa": "/casa", "casa de vila": "/casa", "sobrado": "/casa",
              "casa de condomínio": "/casa", "cobertura": "/cobertura"}
-GLUE_PAGES = 3      # páginas por consulta (24 anúncios cada)
+GLUE_PAGES = 3      # páginas por consulta
 GLUE_UNIT = {"apartamento": "APARTMENT", "casa": "HOME", "casa de condomínio": "CONDOMINIUM", "cobertura": "PENTHOUSE",
              "casa de vila": "VILLAGE_HOUSE", "sobrado": "TWO_STORY_HOUSE", "studio/kitnet": "KITNET"}
 
@@ -1185,11 +1194,11 @@ def collect_glue(site, ctx, fin):
 
     out, seen, note = [], set(), "filtrado"
     for pg in range(GLUE_PAGES):
-        params = {**base, **filt, "from": pg * 24}
+        params = {**base, **filt, "from": len(seen)}
         r = get(params)
         if r.status_code in (400, 422) and filt:  # filtro não aceito: tenta sem ele
             filt, note = {}, "sem filtros (API recusou)"
-            r = get({**base, "from": pg * 24})
+            r = get({**base, "from": len(seen)})
         if r.status_code >= 400:
             if pg:
                 break
@@ -1206,7 +1215,7 @@ def collect_glue(site, ctx, fin):
                 seen.add(it["url"])
                 out.append(it)
                 new += 1
-        if len(rows) < 24 or not new:
+        if not rows or not new:
             break
     return out, f"{api}?addressCity={ctx['cidade']}&addressNeighborhood={ctx['bairro']} [{note}, {len(out)} anúncios]"
 
