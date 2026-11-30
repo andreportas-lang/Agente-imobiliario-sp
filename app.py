@@ -85,10 +85,11 @@ CITY_UF = {"sao-paulo": "sp", "rio-de-janeiro": "rj", "belo-horizonte": "mg", "c
 # Coletores diretos: leem a página de busca do próprio portal (dezenas de anúncios atuais por consulta).
 # Placeholders: {bairro_slug} {cidade_slug} {uf} {UF} {estado} {alugar_comprar} {aluguel_venda} {para_alugar_a_venda}
 PAGE_COLLECTORS_DEFAULT = {
-    "QuintoAndar": "https://www.quintoandar.com.br/{alugar_comprar}/imovel/{bairro_slug}-{cidade_slug}-{uf}-brasil",
+    "QuintoAndar": "https://www.quintoandar.com.br/{alugar_comprar}/imovel/{bairro_slug}-{cidade_slug}-{uf}-brasil{tipo_path}",
     "Loft": "https://loft.com.br/{aluguel_venda}/imoveis/{uf}/{cidade_slug}/{bairro_slug}_{cidade_slug}_{uf}",
     "Chaves na Mão": "https://www.chavesnamao.com.br/imoveis-{para_alugar_a_venda}/{uf}-{cidade_slug}/{bairro_slug}/",
-    "Tamaras": "", "Pilar Homes": "", "Thura": "",
+    "Pilar Homes": "https://www.pilarhomes.com.br/{aluguel_venda}/imoveis/{bairro_slug}-{cidade_slug}-{uf}-brasil{tipo_path}",
+    "Tamaras": "", "Thura": "",
 }
 # ZAP e Viva Real: API interna "glue" que o próprio site usa (não documentada; costuma bloquear IPs de nuvem)
 GLUE_COLLECTORS = {
@@ -110,7 +111,7 @@ LISTING_RE = {
     "imovelweb.com.br": r"/propriedades/",
     "chavesnamao.com.br": r"/imovel/",
     "olx.com.br": r"-\d{7,}(?:[/?#]|$)",
-    "pilarhomes.com.br": r"/imovel/|/(imoveis|apartamento|apartamentos|unidade|aluguel|locacao|venda)/[^?#]*\d{3,}",
+    "pilarhomes.com.br": r"/imovel/[A-Za-z0-9]+|/(imoveis|apartamento|apartamentos|unidade|aluguel|locacao|venda)/[^?#]*\d{3,}",
     "thura.com.br": r"/imovel/|/(imoveis|apartamento|apartamentos|unidade|aluguel|locacao|venda)/[^?#]*\d{3,}",
     "maramores.com.br": r"/imovel/|/(imoveis|casa|casas|apartamento|apartamentos|unidade|aluguel|locacao|venda)/[^?#]*\d{3,}",
 }
@@ -469,11 +470,16 @@ def tipo_status(c, p):
     return "mismatch"
 
 
+COMERCIAL_RE = re.compile(r"\b(sala[- ]comercial|conjunto[- ]comercial|imovel[- ]comercial|loja|galpao|predio[- ]comercial|escritorio|consultorio)\b")
+
+
 def reject_reason(c, p, final=False):
     if c.get("dead"):
         return "anúncio fora do ar (404, expirado ou redirecionado)"
     if tipo_status(c, p) == "mismatch":
         return f"tipo diferente do pedido ({main_tipo(set(c['tipos']))} ≠ {p['tipo']})"
+    if COMERCIAL_RE.search(norm(urlparse(c["url"]).path + " " + c.get("titulo", ""))) and not COMERCIAL_RE.search(norm(p.get("tipo") or "")):
+        return "imóvel comercial (sala/loja/galpão), não residencial"
     a, pr = c.get("area"), c.get("preco")
     min_area = int(p["area_m2"]) - AREA_TOL_DOWN
     if a and a < min_area:
@@ -1009,7 +1015,7 @@ def coll_ctx(p, uf_default="sp"):
                      cidade_slug=norm(p.get("cidade")), uf=uf, UF=uf.upper(), estado=UF_NAMES.get(uf, ""),
                      alugar_comprar="alugar" if rent else "comprar", aluguel_venda="aluguel" if rent else "venda",
                      para_alugar_a_venda="para-alugar" if rent else "a-venda", business="RENTAL" if rent else "SALE",
-                     tipo=p.get("tipo") or "", valor_max=int(p["valor_max"]), area_min=int(p["area_m2"]) - AREA_TOL_DOWN)
+                     tipo=p.get("tipo") or "", tipo_path=TIPO_PATH.get(p.get("tipo") or "", ""), valor_max=int(p["valor_max"]), area_min=int(p["area_m2"]) - AREA_TOL_DOWN)
 
 
 def _first(d, keys):
@@ -1082,7 +1088,7 @@ def listing_from_dict(d, base, fin, site):
                                  f"em {hood}" if hood else "") if x)
     return {"url": url, "fonte": site, "titulo": (title or label)[:160],
             "trecho": f"{tipo} {label}. {hood or ''}, {city or ''}. {quartos or ''} quartos"[:350],
-            "preco": price, "area": area, "quartos": quartos, "cidade_item": str(city or "")}
+            "preco": price, "area": area, "quartos": quartos, "cidade_item": str(city or ""), "bairro_item": str(hood or "")}
 
 
 def _walk_json(obj, found, budget):
@@ -1137,6 +1143,8 @@ def extract_listings(html, base, fin, site):
 
 
 def collect_page(site, tmpl, ctx, fin):
+    if site in ("QuintoAndar", "Pilar Homes") and "{tipo_path}" not in tmpl:
+        tmpl += "{tipo_path}"
     url = tmpl.format_map(ctx)
     r = http_get(url)
     if r.status_code >= 400:
@@ -1147,30 +1155,60 @@ def collect_page(site, tmpl, ctx, fin):
     return extract_listings(r.text[:3_000_000], str(r.url), fin, site), url
 
 
+TIPO_PATH = {"apartamento": "/apartamento", "casa": "/casa", "casa de vila": "/casa", "sobrado": "/casa",
+             "casa de condomínio": "/casa", "cobertura": "/cobertura"}
+GLUE_PAGES = 3      # páginas por consulta (24 anúncios cada)
+GLUE_UNIT = {"apartamento": "APARTMENT", "casa": "HOME", "casa de condomínio": "CONDOMINIUM", "cobertura": "PENTHOUSE",
+             "casa de vila": "VILLAGE_HOUSE", "sobrado": "TWO_STORY_HOUSE", "studio/kitnet": "KITNET"}
+
+
 def collect_glue(site, ctx, fin):
+    """API interna de ZAP/Viva Real. Pede já filtrado (preço máximo, área mínima, tipo) e pagina; se o filtro der erro, repete sem ele."""
     api, dom = GLUE_COLLECTORS[site]
-    params = {"business": ctx["business"], "listingType": "USED", "categoryPage": "RESULT", "size": 24, "from": 0,
-              "addressCountry": "Brasil", "addressState": ctx["estado"], "addressCity": ctx["cidade"],
-              "addressNeighborhood": ctx["bairro"]}
+    base = {"business": ctx["business"], "listingType": "USED", "categoryPage": "RESULT", "size": 24,
+            "addressCountry": "Brasil", "addressState": ctx["estado"], "addressCity": ctx["cidade"],
+            "addressNeighborhood": ctx["bairro"]}
+    filt = {"priceMax": int(ctx["valor_max"] * (1 + PRICE_TOL)), "usableAreasMin": int(ctx["area_min"])}
+    t = ctx.get("tipo")
+    if t in ("casa de vila", "sobrado"):
+        filt["unitTypes"], filt["unitSubTypes"] = "HOME", GLUE_UNIT[t]
+    elif GLUE_UNIT.get(t):
+        filt["unitTypes"] = GLUE_UNIT[t]
     hdr = {"x-domain": dom, "Origin": f"https://{dom}", "Referer": f"https://{dom}/", "Accept": "application/json"}
-    try:
-        from curl_cffi import requests as creq
-        r = creq.get(api, params=params, headers=hdr, impersonate="chrome", timeout=10)
-    except ImportError:
-        r = requests.get(api, params=params, headers={**UA, **hdr}, timeout=10)
-    if r.status_code >= 400:
-        raise RuntimeError(f"HTTP {r.status_code}{' (bloqueio do Cloudflare)' if r.status_code in (403, 429, 503) else ''}")
-    rows = (((r.json() or {}).get("search") or {}).get("result") or {}).get("listings") or []
-    out = []
-    for row in rows:
-        L = dict(row.get("listing") or {})
-        href = (row.get("link") or {}).get("href")
-        if href:
-            L["url"] = href
-        it = listing_from_dict(L, f"https://{dom}", fin, site)
-        if it:
-            out.append(it)
-    return out, f"{api}?addressCity={ctx['cidade']}&addressNeighborhood={ctx['bairro']}"
+
+    def get(params):
+        try:
+            from curl_cffi import requests as creq
+            return creq.get(api, params=params, headers=hdr, impersonate="chrome", timeout=10)
+        except ImportError:
+            return requests.get(api, params=params, headers={**UA, **hdr}, timeout=10)
+
+    out, seen, note = [], set(), "filtrado"
+    for pg in range(GLUE_PAGES):
+        params = {**base, **filt, "from": pg * 24}
+        r = get(params)
+        if r.status_code in (400, 422) and filt:  # filtro não aceito: tenta sem ele
+            filt, note = {}, "sem filtros (API recusou)"
+            r = get({**base, "from": pg * 24})
+        if r.status_code >= 400:
+            if pg:
+                break
+            raise RuntimeError(f"HTTP {r.status_code}{' (bloqueio do Cloudflare)' if r.status_code in (403, 429, 503) else ''}")
+        rows = (((r.json() or {}).get("search") or {}).get("result") or {}).get("listings") or []
+        new = 0
+        for row in rows:
+            L = dict(row.get("listing") or {})
+            href = (row.get("link") or {}).get("href")
+            if href:
+                L["url"] = href
+            it = listing_from_dict(L, f"https://{dom}", fin, site)
+            if it and it["url"] not in seen:
+                seen.add(it["url"])
+                out.append(it)
+                new += 1
+        if len(rows) < 24 or not new:
+            break
+    return out, f"{api}?addressCity={ctx['cidade']}&addressNeighborhood={ctx['bairro']} [{note}, {len(out)} anúncios]"
 
 
 def _fill(obj, ctx):
@@ -1220,7 +1258,7 @@ def run_collectors(p, sites, cfg):
     def run(job):
         site, metodo, fn = job
         t0 = time.perf_counter()
-        key = f"coll:{site}:{metodo}:{json.dumps(dict(ctx), sort_keys=True, ensure_ascii=False)}"
+        key = f"coll2:{site}:{metodo}:{json.dumps(dict(ctx), sort_keys=True, ensure_ascii=False)}"
         try:
             res, hit = cached(key, fn)
             items, where = res[0], res[1]
@@ -1317,6 +1355,10 @@ def n_collect(s):
         if it["url"] in s["raw"]:
             continue
         city = it.pop("cidade_item", "")
+        hood = it.pop("bairro_item", "")
+        if hood and norm(p["bairro"]) not in norm(hood) and norm(hood) not in norm(p["bairro"]):
+            s["dropped"].append({"url": it["url"], "motivo": f"bairro diferente do pedido ({hood} ≠ {p['bairro']})"})
+            continue
         it["trecho"] = f"{it['trecho']} {city or p['cidade']}"  # a busca foi feita na cidade pedida
         it.update({"direto": True, "verificado": True, "preco_origem": "portal"})
         s["raw"][it["url"]] = it
@@ -1462,7 +1504,10 @@ def n_rank(s):
     p = s["profile"]
     bairro = norm(p["bairro"])
     cands = []
+    seen_drop = {d["url"] for d in s["dropped"]}
     for c in s["raw"].values():
+        if c["url"] in seen_drop:
+            continue  # já descartado em rodada anterior (evita o log repetido)
         if not is_listing_url(c["url"]):
             s["dropped"].append({"url": c["url"], "motivo": "página de busca/listagem, não é um anúncio específico"})
             continue
