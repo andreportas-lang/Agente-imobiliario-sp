@@ -3,3 +3,4 @@ openai>=1.50
 anthropic>=0.40
 requests
 ddgs
+curl_cffi

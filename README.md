@@ -1,6 +1,6 @@
 # Agente Imobiliário (Streamlit + grafo de execução)
 
-App em Python que funciona como um corretor virtual. O usuário informa **bairro, valor e tamanho** do imóvel (e, opcionalmente, quartos, vagas, pet etc.). O agente busca anúncios em portais (QuintoAndar, Loft, Viva Real, Tamaras, ZAP, Imovelweb, Chaves na Mão, OLX, Pilar Home, Thura e outros que encontrar na web) e devolve as **3 opções mais aderentes**, com link direto para o anúncio.
+App em Python que funciona como um corretor virtual. O usuário informa **bairro, valor e tamanho** do imóvel (e, opcionalmente, quartos, vagas, pet etc.). O agente busca anúncios em portais (QuintoAndar, Loft, Viva Real, Tamaras, ZAP, Imovelweb, Chaves na Mão, OLX, Pilar Homes, Thura e outros que encontrar na web) e devolve as **3 opções mais aderentes**, com link direto para o anúncio.
 
 O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido na barra lateral.
 
@@ -11,7 +11,7 @@ O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido na bar
 | Arquivo | Função |
 |---|---|
 | `app.py` | Todo o app: grafo, busca, filtros, chamadas de IA e interface |
-| `requirements.txt` | Dependências (`streamlit`, `openai`, `anthropic`, `requests`, `ddgs`) |
+| `requirements.txt` | Dependências (`streamlit`, `openai`, `anthropic`, `requests`, `ddgs`, `curl_cffi`). O `curl_cffi` é opcional: faz as requisições com "impressão digital" de navegador, o que ajuda a verificar anúncios em sites que bloqueiam robôs |
 | `usage_log.json` | Criado automaticamente. Guarda histórico de custos e saldo informado |
 | `cart.json` | Criado automaticamente. Guarda os imóveis do carrinho |
 
@@ -27,6 +27,14 @@ streamlit run app.py
 ```
 OPENAI_API_KEY = "sk-..."
 ANTHROPIC_API_KEY = "sk-ant-..."
+```
+
+**Opcionais, para uma busca mais estável** (o DuckDuckGo costuma bloquear servidores de nuvem):
+
+```
+SERPER_API_KEY = "..."   # resultados do Google via Serper.dev (há créditos gratuitos; confira o plano)
+BRAVE_API_KEY = "..."    # Brave Search API (confira o plano)
+DDG_PROXY = "http://usuario:senha@host:porta"   # proxy para o DuckDuckGo, se o IP do servidor estiver bloqueado
 ```
 
 Se não houver secrets, o app tenta variáveis de ambiente com os mesmos nomes. Espaços e aspas coladas por engano são removidos.
@@ -61,10 +69,10 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 | `ask` | Se faltar bairro, valor ou tamanho, pergunta ao usuário | Não |
 | `answer` | Responde dúvidas sobre as opções já mostradas, sem nova busca | Sim |
 | `queries` | Monta as buscas por site (`site:dominio/imovel ...`) mais uma busca aberta na web. Na 1ª tentativa é estrita (inclui tamanho); na 2ª é relaxada (sem tamanho) | Não |
-| `search` | Executa as buscas no DuckDuckGo (2 simultâneas, com pequeno intervalo entre elas), com timeout, troca de backend e cache. Com mais de 4 sites, agrupa as buscas em lotes de 3 sites (operador OR) para fazer menos requisições. Um **disjuntor** interrompe as buscas após 2 timeouts seguidos e aciona o fallback de busca nativa. Cada site tem **variantes** de busca, da mais específica para a mais simples; se uma vier vazia, tenta a próxima | Não |
+| `search` | Executa as buscas no DuckDuckGo (2 simultâneas, com pequeno intervalo entre elas), com timeout, troca de backend e cache. Com mais de 4 sites, agrupa as buscas em lotes de 3 sites (operador OR) para fazer menos requisições. Um **disjuntor** interrompe as buscas após 2 timeouts seguidos, **pausa o DuckDuckGo por 10 minutos** nas consultas seguintes (sem perder tempo com timeouts) e aciona a busca nativa da IA. O resultado da busca nativa fica em cache por 30 minutos, para não pagar duas vezes pela mesma busca. Cada site tem **variantes** de busca, da mais específica para a mais simples; se uma vier vazia, tenta a próxima | Não |
 | `native` | **Fallback**: usa a busca web nativa do provedor (OpenAI ou Claude) para achar anúncios. Roda no máximo 1 vez por pedido | Sim (com busca paga) |
 | `rank` | Descarta o que não é anúncio específico, aplica filtros e pontua os candidatos. Mantém até 10 | Não |
-| `enrich` | Abre **todas** as páginas dos candidatos (em paralelo) para confirmar que o anúncio está no ar e ler preço, área e título. Reaplica os filtros com os dados novos | Não |
+| `enrich` | Abre **todas** as páginas dos candidatos (em paralelo) para confirmar que o anúncio está no ar e ler o preço, a área e o título **atuais**. Reaplica os filtros com os dados novos | Não |
 | `select` | Uma chamada de IA que escolhe as 3 melhores entre os candidatos e escreve motivo e alertas | Sim |
 | `compose` | Monta a resposta final do chat | Não |
 | `fail` | Mensagem de erro amigável | Não |
@@ -78,7 +86,8 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 - **Valor:** máximo = valor pedido + 10% (constante `PRICE_TOL`).
 - **Tipo de imóvel:** reconhece apartamento, casa, casa de vila, sobrado, casa de condomínio, cobertura, studio/kitnet e terreno. A busca usa o tipo pedido (sem tipo, busca "imóvel"). Anúncios de tipo diferente são descartados (ex.: apartamento numa busca por casa de vila). Se o anúncio indicar só "casa" (sem confirmar vila/sobrado/condomínio) ou não indicar o tipo, ele é mantido com um aviso no card.
 - **Cidade:** a cidade pedida precisa aparecer na URL, no título ou na descrição do anúncio. Senão é descartado como "cidade não confirmada".
-- **Anúncio fora do ar:** o app abre cada candidato e descarta o que deu 404/410, o que responde "200 OK" com mensagem de *página não encontrada/anúncio expirado/indisponível* e o que redireciona para uma página de busca ou home (comum em ZAP e Viva Real). Anúncios confirmados no ar recebem o selo ✅ e passam na frente no ranking; se houver 3 ou mais confirmados, os não verificados ficam de fora. Alguns sites bloqueiam a checagem automática (403/anti-robô): nesses casos o anúncio pode aparecer sem confirmação, com um aviso no card.
+- **Anúncio fora do ar:** o app abre cada candidato e descarta o que deu 404/410, o que responde "200 OK" com mensagem de *página não encontrada/anúncio expirado/indisponível* e o que redireciona para uma página de busca ou home (comum em ZAP e Viva Real). Anúncios confirmados no ar recebem o selo ✅ e passam na frente no ranking. **Por padrão, anúncios que não puderam ser verificados (site bloqueou a checagem) ficam de fora** e a resposta informa quantos foram omitidos; a opção **Mostrar anúncios não verificados** na barra lateral os inclui, com aviso no card. Instalar o `curl_cffi` aumenta a chance de a verificação passar em sites que bloqueiam robôs.
+- **Preço atual:** o preço lido na página do anúncio tem prioridade sobre o do resultado de busca (que pode estar desatualizado). Ordem de confiança na página: dados estruturados (JSON-LD) > título/descrição > valor mais repetido nos dados JSON > corpo. Se o valor da busca diferir mais de 3% do da página, o card avisa ("a busca indicava R$ X; usei o valor atual da página"), e os filtros de valor são reaplicados com o preço corrigido. Preço que só veio da busca recebe um aviso de que pode estar desatualizado.
 - **Preço plausível:** ignora condomínio e IPTU ao extrair o valor; ignora valores incoerentes com a finalidade (ex.: preço de venda numa busca de aluguel).
 - **Sem valor ou área:** o card mostra "Não informado" ou "Não confirmada" e um aviso. A resposta do chat informa quantas opções vieram sem valor.
 - **Finalidade:** se o usuário não disser, é inferida pelo valor (até R$ 20 mil = aluguel; acima = compra) e isso é avisado na resposta.
@@ -98,8 +107,11 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 
 **Barra lateral**
 - Provedor (OpenAI ou Claude) e **lista de seleção de modelos** (OpenAI: `gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4.1`, `gpt-4o`; Claude: `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-haiku-4-5`), com o preço por 1M de tokens ao lado. A opção *Outro (digitar ID)* aceita qualquer modelo. Padrões: `gpt-4o-mini` e `claude-haiku-5-5`.
-- Cidade padrão e seleção de sites (por padrão vêm marcados os 5 primeiros; Pilar Home e Thura estão disponíveis na lista). O bloco **🌐 Domínios dos sites** permite editar o endereço de Tamaras, Pilar Home e Thura.
+- Cidade padrão e seleção de sites (por padrão vêm marcados os 5 primeiros; Pilar Homes e Thura estão disponíveis na lista). O bloco **🌐 Domínios dos sites** permite editar o endereço de Tamaras, Pilar Homes e Thura.
 - Liga/desliga do fallback de busca nativa.
+- **Motor de busca:** *Automático* (usa primeiro os motores com chave, depois o DuckDuckGo), DuckDuckGo, Serper (Google), Brave Search ou **IA (busca nativa)**, que pula o DuckDuckGo e usa a busca da própria IA (paga por busca). Quando o DuckDuckGo está pausado, a barra lateral avisa e oferece reativá-lo.
+- **Mostrar anúncios não verificados** (desligado por padrão).
+- **🔎 Diagnóstico de busca:** escolhe o backend do DuckDuckGo e o botão *Testar buscas agora* testa cada backend e cada motor com chave (status, resultados, tempo, erro), além da conexão com `html.duckduckgo.com` (200 = ok; 403 = bloqueio) e a versão da `ddgs`.
 - **Nova conversa**.
 - **💰 Custos e saldo:** preços por 1M de tokens (editáveis), cotação US$→R$ e saldo atual informado.
 - **🔑 Diagnóstico das chaves:** mostra de onde vem cada chave (secrets ou variável de ambiente), tamanho e prefixo/final; o botão *Testar chaves* valida cada uma.
@@ -145,7 +157,7 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 
 | Constante | Significado |
 |---|---|
-| `SITES` | Portais disponíveis e seus domínios (Tamaras = `maramores.com.br`, Pilar Home = `pilarhomes.com.br`; o domínio da Thura não foi verificado) |
+| `SITES` | Portais disponíveis e seus domínios (Tamaras = `maramores.com.br`, Pilar Homes = `pilarhomes.com.br`; o domínio da Thura não foi verificado) |
 | `MODEL_OPTIONS` | Modelos exibidos na lista de seleção de cada provedor |
 | `DEFAULT_MODELS` | Modelo padrão de cada provedor |
 | `AREA_TOL_DOWN` | Tolerância de área abaixo do pedido (10 m²) |
@@ -174,6 +186,7 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 | Erro 401 | Chave recusada. Use *Diagnóstico das chaves* > *Testar chaves*; confira se a chave é do projeto certo e se há variável de ambiente antiga no Codespaces |
 | Resposta vazia da IA | O modelo gastou os tokens "pensando". Veja a aba Debug > LLM (motivo da parada) e aumente `max_tokens` ou troque o modelo |
 | `DDGSException: No results found` | Significa busca vazia (não é falha de rede). O app tenta variantes mais simples da busca e, se nada vier, aciona o fallback de busca nativa. Veja Debug > Descartados e a aba Buscas |
+| Erro persistente de busca (timeout no DuckDuckGo) | Abra **🔎 Diagnóstico de busca > Testar buscas agora**. Se algum backend funcionar (ex.: `bing`), escolha-o. Se a conexão com `html.duckduckgo.com` mostrar 403/timeout, o IP do servidor está bloqueado: configure `SERPER_API_KEY` ou `BRAVE_API_KEY` (ou `DDG_PROXY`) ou ligue o fallback de busca nativa da IA |
 | `TimeoutException` / "Todas as buscas falharam" | O DuckDuckGo está limitando ou bloqueando o servidor (comum em nuvem; piora com muitos sites marcados). O app não derruba mais o fluxo: usa o fallback de busca nativa e, sem ele, avisa na resposta. Marque menos sites, mantenha o fallback ligado e tente de novo em alguns minutos |
 | Timeout no DuckDuckGo | Reduza o número de sites, atualize `pip install -U ddgs` ou mantenha o fallback de busca nativa ligado |
 | Poucos resultados | Veja Debug > Descartados para entender os filtros; amplie valor, bairro ou tamanho |

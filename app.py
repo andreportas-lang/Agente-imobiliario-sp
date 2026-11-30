@@ -499,6 +499,10 @@ def card_html(i, o, fin):
     if o.get("verificado") is False:
         parts.append('<div class="alert">⚠️ Não consegui confirmar se o anúncio ainda está no ar (o site bloqueia a checagem '
                      'automática). Se abrir “página não encontrada”, ele já saiu do ar.</div>')
+    if o.get("preco_busca"):
+        parts.append(f'<div class="alert">ℹ️ A busca indicava {e(brl(o["preco_busca"]))}; usei o valor atual lido na página.</div>')
+    elif o.get("preco") and o.get("preco_origem") == "busca":
+        parts.append('<div class="alert">⚠️ Preço lido do resultado de busca; pode estar desatualizado. Confirme no anúncio.</div>')
     if o.get("tipo_flag"):
         parts.append(f'<div class="alert">⚠️ {e(o["tipo_flag"])}</div>')
     if not o.get("preco"):
@@ -738,16 +742,25 @@ def site_name(url):
     return host
 
 
-def ddg(query, n=8):
-    """Busca no DuckDuckGo. 'No results found' = busca vazia (não é falha): devolve [] para o chamador tentar outra variante."""
+DDG_CFG = {"backend": "auto", "proxy": None}  # ajustado pela barra lateral / secrets (DDG_PROXY)
+ENGINE_KEYS = {"Serper (Google)": "SERPER_API_KEY", "Brave Search": "BRAVE_API_KEY"}
+
+
+def ddg(query, n=8, backends=None):
+    """Busca no DuckDuckGo (via ddgs). 'No results found' = busca vazia (não é falha): devolve [] para tentar outra variante."""
     try:
         from ddgs import DDGS
     except ImportError:
         from duckduckgo_search import DDGS
+    if backends is None:
+        backends = ("auto", "bing") if DDG_CFG["backend"] == "auto" else (DDG_CFG["backend"],)
     last, answered = None, False
-    for backend in ("auto", "bing"):  # se um backend vier vazio/der timeout, tenta o próximo
+    for backend in backends:  # se um backend vier vazio/der timeout, tenta o próximo
         try:
-            with DDGS(timeout=10) as d:
+            kw = {"timeout": 10}
+            if DDG_CFG["proxy"]:
+                kw["proxy"] = DDG_CFG["proxy"]
+            with DDGS(**kw) as d:
                 try:
                     res = list(d.text(query, region="br-pt", max_results=n, backend=backend))
                 except TypeError:  # versão antiga da lib, sem parâmetro backend
@@ -766,6 +779,48 @@ def ddg(query, n=8):
     return []
 
 
+def serper_search(query, n=8):
+    """Resultados do Google via Serper.dev (precisa de SERPER_API_KEY nos secrets)."""
+    r = requests.post("https://google.serper.dev/search", timeout=10,
+                      headers={"X-API-KEY": secret("SERPER_API_KEY"), "Content-Type": "application/json"},
+                      json={"q": query, "gl": "br", "hl": "pt-br", "num": n})
+    r.raise_for_status()
+    return [{"href": x["link"], "title": x.get("title", ""), "body": x.get("snippet", "")}
+            for x in r.json().get("organic", []) if x.get("link")]
+
+
+def brave_search(query, n=8):
+    """Brave Search API (precisa de BRAVE_API_KEY nos secrets)."""
+    r = requests.get("https://api.search.brave.com/res/v1/web/search", timeout=10,
+                     params={"q": query, "country": "br", "search_lang": "pt", "count": n},
+                     headers={"X-Subscription-Token": secret("BRAVE_API_KEY"), "Accept": "application/json"})
+    r.raise_for_status()
+    return [{"href": x["url"], "title": x.get("title", ""), "body": x.get("description", "")}
+            for x in r.json().get("web", {}).get("results", []) if x.get("url")]
+
+
+ENGINES = {"DuckDuckGo": ddg, "Serper (Google)": serper_search, "Brave Search": brave_search}
+
+
+def search_web(query, engines, n=8):
+    """Tenta os motores na ordem. Só levanta erro se NENHUM respondeu (vazio conta como resposta)."""
+    last, answered = None, False
+    for name in engines:
+        try:
+            res = ENGINES[name](query, n)
+            answered = True
+            if res:
+                return res
+        except Exception as e:
+            if "no results" in str(e).lower():
+                answered = True
+                continue
+            last = e
+    if last and not answered:
+        raise last
+    return []
+
+
 JSON_PRICE = [re.compile(x, re.I) for x in (
     r'"(?:rentPrice|salePrice|price|totalCost|rent|listingPrice)"\s*:\s*"?(\d{3,9})',
     r'product:price:amount"[^>]*content="(\d[\d.]*)"', r'itemprop="price"[^>]*content="(\d[\d.]*)"')]
@@ -780,17 +835,70 @@ SOFT404 = ("pagina nao encontrada", "anuncio nao encontrado", "imovel nao encont
 BLOCKED_HINTS = ("captcha", "just a moment", "access denied", "acesso negado", "are you a robot", "voce e humano")
 
 
+def http_get(url):
+    """GET com impressão digital de navegador (curl_cffi), se instalado; senão requests. Ajuda com sites que bloqueiam robôs."""
+    try:
+        from curl_cffi import requests as creq
+    except ImportError:
+        return requests.get(url, headers=UA, timeout=8, allow_redirects=True)
+    return creq.get(url, headers={"Accept-Language": "pt-BR,pt;q=0.9"}, impersonate="chrome", timeout=8,
+                    allow_redirects=True)
+
+
+def _walk_prices(obj, out):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in ("price", "lowPrice") and isinstance(v, (int, float, str)):
+                try:
+                    out.append(int(float(str(v).replace(",", "."))))
+                except ValueError:
+                    pass
+            else:
+                _walk_prices(v, out)
+    elif isinstance(obj, list):
+        for x in obj:
+            _walk_prices(x, out)
+
+
+def ld_price(html):
+    """Preço nos dados estruturados (JSON-LD) do anúncio: a fonte mais confiável."""
+    vals = []
+    for blk in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', html, re.S | re.I):
+        try:
+            _walk_prices(json.loads(blk), vals)
+        except ValueError:
+            pass
+    vals = [v for v in vals if v >= 300]
+    return vals[0] if vals else None
+
+
+def json_price(html):
+    """Preço mais repetido nos campos JSON da página. O do próprio anúncio aparece várias vezes; o de imóveis
+    'semelhantes' aparece uma vez, então o valor mais frequente tende a ser o certo."""
+    from collections import Counter
+
+    vals = [int(float(x)) for rx in JSON_PRICE for x in rx.findall(html)]
+    vals = [v for v in vals if v >= 300]
+    return Counter(vals).most_common(1)[0][0] if vals else None
+
+
+SOFT404 = ("pagina nao encontrada", "anuncio nao encontrado", "imovel nao encontrado", "nao esta mais disponivel",
+           "anuncio expirado", "anuncio indisponivel", "anuncio foi removido", "pagina nao existe", "nao encontramos",
+           "erro 404", "error 404", "imovel indisponivel", "anuncio desativado", "esta pagina nao foi encontrada")
+BLOCKED_HINTS = ("captcha", "just a moment", "access denied", "acesso negado", "are you a robot", "voce e humano")
+
+
 def fetch_meta(url):
-    """Abre o anúncio e verifica se está no ar. vivo=True (confirmado), False (404, expirado, redirecionado) ou None (bloqueado)."""
-    r = requests.get(url, headers=UA, timeout=8, allow_redirects=True)
-    out = {"status": r.status_code, "final_url": r.url, "title": "", "desc": "", "preco": None, "area": None,
+    """Abre o anúncio: confirma se está no ar (vivo=True/False/None se bloqueado) e lê preço e área ATUAIS da página."""
+    r = http_get(url)
+    out = {"status": r.status_code, "final_url": str(r.url), "title": "", "desc": "", "preco": None, "area": None,
            "origem": "", "vivo": None}
     if r.status_code in (404, 410):
         out["vivo"] = False
         return out
     if r.status_code >= 400:  # 403/429/5xx: o site bloqueou a checagem; não dá para saber
         return out
-    html = r.text[:700_000]
+    html = r.text[:900_000]
     title = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
     desc = re.search(r'<meta[^>]+(?:og:description|name="description")[^>]+content="([^"]+)"', html, re.I)
     out["title"] = (title.group(1).strip() if title else "")[:160]
@@ -804,19 +912,14 @@ def fetch_meta(url):
     if any(x in probe for x in SOFT404):
         out["vivo"] = False  # "200 OK" com mensagem de anúncio não encontrado/expirado
         return out
-    out["vivo"] = bool(is_listing_url(r.url))  # redirecionou para busca/home = anúncio saiu do ar
-    # ordem de confiança: título/descrição -> JSON embutido -> corpo da página
-    pr = first_price(head)
-    out["origem"] = "título/descrição" if pr else ""
-    if not pr:
-        for rx in JSON_PRICE:
-            m = rx.search(html)
-            if m:
-                pr, out["origem"] = int(float(m.group(1))), "JSON da página"
-                break
-    if not pr:
-        pr = first_price(body)
-        out["origem"] = "corpo da página" if pr else ""
+    out["vivo"] = bool(is_listing_url(str(r.url)))  # redirecionou para busca/home = anúncio saiu do ar
+    # ordem de confiança: dados estruturados (JSON-LD) > título/descrição > JSON da página (mais frequente) > corpo
+    for origem, fn in (("JSON-LD", lambda: ld_price(html)), ("título/descrição", lambda: first_price(head)),
+                       ("JSON da página", lambda: json_price(html)), ("corpo da página", lambda: first_price(body))):
+        pr = fn()
+        if pr:
+            out["preco"], out["origem"] = pr, origem
+            break
     ar = first_area(head)
     if not ar:
         for rx in JSON_AREA:
@@ -824,7 +927,7 @@ def fetch_meta(url):
             if m:
                 ar = int(m.group(1))
                 break
-    out["preco"], out["area"] = pr, ar or first_area(body)
+    out["area"] = ar or first_area(body)
     return out
 
 
@@ -919,18 +1022,29 @@ def n_queries(s):
 
 
 def n_search(s):
+    eng = list(s.get("engines") or [])
+    if "DuckDuckGo" in eng and time.time() < CACHE.get("ddg_down_until", 0):
+        eng.remove("DuckDuckGo")  # pausado: deu timeout/bloqueio há pouco; não perde tempo tentando de novo
+        s["ddg_paused"] = True
+    s["engines"] = eng
+    if not eng:
+        s["search_log"].append({"site": "—", "tentativa": 0, "query": "", "resultados": 0, "cache": False, "erro": "",
+                                "obs": "nenhum motor de busca ativo (DuckDuckGo pausado ou motor = IA)"})
+        return "sem motor de busca ativo; segue para a busca nativa da IA"
+
     def one(item):
         name, variants = item
         res, log = [], []
         for i, q in enumerate(variants):
-            if s.get("ddg_down"):  # disjuntor: DuckDuckGo já deu timeout/bloqueio várias vezes nesta consulta
+            if s.get("ddg_down"):  # disjuntor: os motores já falharam várias vezes nesta consulta
                 log.append({"site": name, "tentativa": i + 1, "query": q, "resultados": 0, "cache": False, "erro": "",
-                            "obs": "pulada: DuckDuckGo indisponível"})
+                            "obs": "pulada: motor de busca indisponível"})
                 break
             try:
-                res, hit = cached("ddg:" + q, lambda q=q: (time.sleep(random.uniform(0.2, 0.6)), ddg(q))[1])
+                ck = "web:" + "|".join(eng) + ":" + q
+                res, hit = cached(ck, lambda q=q: (time.sleep(random.uniform(0.2, 0.6)), search_web(q, eng))[1])
                 if not res:
-                    CACHE.pop("ddg:" + q, None)  # não guarda busca vazia no cache
+                    CACHE.pop(ck, None)  # não guarda busca vazia no cache
                 log.append({"site": name, "tentativa": i + 1, "query": q, "resultados": len(res), "cache": hit, "erro": ""})
                 if res:
                     break  # achou resultados: não precisa das variantes mais simples
@@ -938,6 +1052,8 @@ def n_search(s):
                 s["ddg_errs"] = s.get("ddg_errs", 0) + 1
                 if s["ddg_errs"] >= 2:
                     s["ddg_down"] = True
+                    if "DuckDuckGo" in eng:
+                        CACHE["ddg_down_until"] = time.time() + 600  # pausa de 10 min nas próximas consultas
                 log.append({"site": name, "tentativa": i + 1, "query": q, "resultados": 0, "cache": False,
                             "erro": f"{type(e).__name__}: {str(e)[:120]}"})
                 break
@@ -957,9 +1073,9 @@ def n_search(s):
     s["search_errors"] = s.get("search_errors", []) + errs
     rescue = s["native_fb"] and not s["native_used"]
     if errs and not s["raw"] and not rescue:  # sem resultados e sem plano B: avisa, mas não derruba o fluxo
-        s["errors"].append(f"[search] DuckDuckGo falhou em {len(errs)} busca(s): {errs[0]}")
+        s["errors"].append(f"[search] A busca falhou em {len(errs)} consulta(s): {errs[0]}")
     return (f"{len(s['raw'])} URLs únicas ({hits} do cache, {len(errs)} falhas, {len(s['search_log'])} tentativas"
-            f"{', DuckDuckGo indisponível' if s.get('ddg_down') else ''})")
+            f"{', motor de busca indisponível (pausado por 10 min)' if s.get('ddg_down') else ''})")
 
 
 def r_after_search(s):
@@ -980,7 +1096,10 @@ def n_native(s):
             f"Valor máximo: R$ {int(p['valor_max'])}.\nSites: {', '.join(domains)}\n\n"
             'Retorne até 8 anúncios: {"anuncios":[{"url":str,"titulo":str,"preco":number|null,'
             '"area_m2":number|null,"trecho":"resumo curto"}]}. Use null quando não souber.')
-    data = parse_json(llm_web(s, "native", system, user, domains))
+    nkey = "native:" + hashlib.md5(json.dumps([crit, domains, s["provider"], s["model"]], ensure_ascii=False,
+                                               sort_keys=True, default=str).encode()).hexdigest()[:16]
+    text, nhit = cached(nkey, lambda: llm_web(s, "native", system, user, domains), ttl=1800)  # evita pagar a mesma busca 2x
+    data = parse_json(text)
     n, rejeitadas = 0, 0
     for a in data.get("anuncios", [])[:10]:
         url = str(a.get("url", ""))
@@ -994,7 +1113,8 @@ def n_native(s):
                          "trecho": str(a.get("trecho") or "")[:350], "preco": num(a.get("preco")),
                          "area": num(a.get("area_m2"))}
         n += 1
-    return f"{n} anúncios via busca nativa ({s['provider']}); {rejeitadas} links descartados por não serem de um imóvel"
+    return (f"{n} anúncios via busca nativa ({s['provider']}{', do cache' if nhit else ''}); "
+            f"{rejeitadas} links descartados por não serem de um imóvel")
 
 
 def n_rank(s):
@@ -1021,13 +1141,13 @@ def n_rank(s):
 
 
 def n_enrich(s):
-    """Abre TODOS os candidatos: confirma que o anúncio está no ar e completa preço/área/cidade/tipo."""
+    """Abre TODOS os candidatos: confirma que o anúncio está no ar e lê preço/área/cidade/tipo ATUAIS da página."""
     p = s["profile"]
     todo = [c for c in s["cands"] if "meta" not in c]
 
     def one(c):
         try:
-            meta, _ = cached("meta3:" + c["url"], lambda: fetch_meta(c["url"]))
+            meta, _ = cached("meta4:" + c["url"], lambda: fetch_meta(c["url"]))
             return c, meta
         except Exception as e:
             return c, {"erro": str(e)[:80], "vivo": None}
@@ -1040,12 +1160,21 @@ def n_enrich(s):
             c["verificado"] = meta.get("vivo") is True
             if c["verificado"] and meta.get("final_url"):
                 c["url_final"] = meta["final_url"]  # link já resolvido (sem redirecionamentos)
-            c["preco"] = c.get("preco") or ok_price(meta.get("preco"), p["finalidade"])
+            mp = ok_price(meta.get("preco"), p["finalidade"])
+            if mp and meta.get("vivo") is not False:
+                # o preço da página é o atual; o do resultado de busca pode estar desatualizado
+                if c.get("preco") and abs(c["preco"] - mp) / mp > 0.03:
+                    c["preco_busca"] = c["preco"]
+                c["preco"], c["preco_origem"] = mp, "página"
+            elif c.get("preco"):
+                c["preco_origem"] = "busca"
             c["area"] = c.get("area") or meta.get("area")
             c["trecho"] = (c["trecho"] + " " + meta.get("desc", ""))[:500]
     keep = []
     for c in s["cands"]:  # reaplica os filtros com os dados novos (área/preço lidos da página)
         why = reject_reason(c, p, final=True)
+        if not why and not c.get("verificado") and not s.get("allow_unverified"):
+            why = "não confirmado no ar (o site bloqueou a verificação)"
         if why:
             s["dropped"].append({"url": c["url"], "motivo": why})
         else:
@@ -1055,7 +1184,9 @@ def n_enrich(s):
     s["cands"] = keep
     ok = sum(1 for c in todo if "erro" not in c["meta"] and c["meta"].get("status", 0) < 400)
     ver = sum(1 for c in keep if c.get("verificado"))
-    return f"{ok}/{len(todo)} páginas lidas; {ver} confirmadas no ar; {len(keep)} candidatos após filtros"
+    corr = sum(1 for c in keep if c.get("preco_busca"))
+    return (f"{ok}/{len(todo)} páginas lidas; {ver} confirmadas no ar; {corr} preços corrigidos pela página; "
+            f"{len(keep)} candidatos após filtros")
 
 
 def n_select(s):
@@ -1093,6 +1224,7 @@ def n_select(s):
         if area and area < min_area:
             continue
         out.append({**o, "preco": preco, "area_m2": area, "url": c.get("url_final") or c["url"], "fonte": c["fonte"], "verificado": bool(c.get("verificado")),
+                    "preco_origem": c.get("preco_origem", ""), "preco_busca": c.get("preco_busca"),
                     "tipo_detectado": main_tipo(set(c.get("tipos", []))), "tipo_flag": c.get("tipo_flag", "")})
     s["top3"] = out
     return f"{len(out)} opções escolhidas"
@@ -1108,6 +1240,14 @@ def r_after_select(s):
     return "compose"
 
 
+def unverified_note(s):
+    nv = sum(1 for d in s["dropped"] if d["motivo"].startswith("não confirmado no ar"))
+    if not nv:
+        return ""
+    return (f"\n\nℹ️ {nv} anúncio(s) foram omitidos porque não consegui confirmar que ainda estão no ar (o site bloqueou a "
+            "verificação). Ative **Mostrar anúncios não verificados** na barra lateral para vê-los.")
+
+
 def n_compose(s):
     p, n = s["profile"], len(s["top3"])
     min_area = int(p["area_m2"]) - AREA_TOL_DOWN
@@ -1116,9 +1256,10 @@ def n_compose(s):
                       f"{brl(p['valor_max'])}. Tente ampliar o valor ou o bairro "
                       "(a aba **Debug** mostra o que foi descartado e por quê).")
         if s.get("search_errors"):
-            s["reply"] += ("\n\n⚠️ As buscas no DuckDuckGo falharam por timeout/bloqueio (comum em servidores de nuvem, "
-                           "principalmente com muitos sites marcados). Tente de novo em alguns minutos, marque menos sites e "
-                           "mantenha ligado o fallback de busca nativa da IA.")
+            s["reply"] += ("\n\n⚠️ As buscas falharam por timeout/bloqueio do DuckDuckGo (comum em servidores de nuvem). "
+                           "Ligue o **fallback de busca nativa da IA**, ou configure `SERPER_API_KEY` ou `BRAVE_API_KEY` nos "
+                           "secrets e escolha esse motor na barra lateral. Use **🔎 Diagnóstico de busca** para ver o que funciona.")
+        s["reply"] += unverified_note(s)
         return "nenhuma opção"
     s["reply"] = (f"Encontrei **{n} opç{'ão' if n == 1 else 'ões'}**{(' de **' + p['tipo'] + '**') if p.get('tipo') else ''} em **{p['bairro']}/{p['cidade']}** para "
                   f"**{p['finalidade']}**, até {brl(p['valor_max'])} e **no mínimo {min_area} m²** "
@@ -1131,6 +1272,7 @@ def n_compose(s):
         s["reply"] += f"\n\n_Assumi **{p['finalidade']}** pelo valor informado; me diga se for o contrário._"
     if n < 3:
         s["reply"] += "\n\n_Só achei menos de 3 opções confiáveis, mesmo ampliando a busca._"
+    s["reply"] += unverified_note(s)
     s["reply"] += "\n\n⚠️ Dados vêm de busca pública: confirme preço e disponibilidade no anúncio."
     return f"{n} opções, {sem_preco} sem preço"
 
@@ -1201,17 +1343,43 @@ with st.sidebar:
     sites = st.multiselect("Sites", list(SITES), default=list(SITES)[:5])
     if len(sites) > 4:
         st.caption("ℹ️ Com mais de 4 sites, as buscas são agrupadas em lotes de 3 para evitar bloqueio do DuckDuckGo.")
+    _keyed = [n for n, k in ENGINE_KEYS.items() if secret(k)]
+    motor = st.selectbox("Motor de busca", ["Automático", "DuckDuckGo"] + _keyed + ["IA (busca nativa)"],
+                         help="Automático: motores com chave primeiro, depois o DuckDuckGo. "
+                              "IA (busca nativa): pula o DuckDuckGo e usa a busca da própria IA (paga por busca).")
+    engines = [] if motor == "IA (busca nativa)" else ((_keyed + ["DuckDuckGo"]) if motor == "Automático" else [motor])
+    _left = CACHE.get("ddg_down_until", 0) - time.time()
+    if _left > 0 and "DuckDuckGo" in engines:
+        st.warning(f"⏸ DuckDuckGo pausado por ~{int(_left // 60) + 1} min (falhou há pouco); usando a busca nativa da IA.")
+        if st.button("Reativar DuckDuckGo agora", use_container_width=True):
+            CACHE.pop("ddg_down_until", None)
+            st.rerun()
+    if not _keyed:
+        st.caption("Dica: com `SERPER_API_KEY` (Google via Serper) ou `BRAVE_API_KEY` nos secrets, a busca fica bem mais estável.")
     with st.expander("🌐 Domínios dos sites"):
         for _n in ("Tamaras", "Pilar Homes", "Thura"):
             _d = st.text_input(_n, SITES[_n], key=f"dom_{_n}")
             SITES[_n] = re.sub(r"/.*$", "", re.sub(r"^(https?://)?(www\.)?", "", _d.strip().lower())) or SITES[_n]
         st.caption("O domínio da Thura não foi verificado por mim. Se a busca não achar nada nos sites, confirme o endereço oficial.")
+    mostrar_nv = st.toggle("Mostrar anúncios não verificados", value=False,
+                           help="Desligado: só aparecem anúncios confirmados no ar (evita links de imóveis já vendidos/alugados). "
+                                "Ligue se algum site bloquear a verificação e você quiser ver esses anúncios mesmo assim.")
     native_fb = st.toggle("Fallback: busca nativa da IA", value=True,
                           help="Usada se o DuckDuckGo falhar ou faltarem opções. ~US$ 0,01 por busca + tokens.")
     if st.button("🗑️ Nova conversa", use_container_width=True):
         for k in ("messages", "profile", "top3", "last_state"):
             ss.pop(k, None)
         st.rerun()
+    with st.expander("🔎 Diagnóstico de busca"):
+        DDG_CFG["backend"] = st.selectbox("Backend do DuckDuckGo", ["auto", "duckduckgo", "bing", "brave", "google", "yahoo", "mojeek"],
+                                          help="Se um backend funcionar no teste abaixo e o auto não, escolha-o aqui.")
+        DDG_CFG["proxy"] = secret("DDG_PROXY")
+        st.caption("Proxy (secret DDG_PROXY): " + ("configurado" if DDG_CFG["proxy"] else "não configurado"))
+        if st.button("Testar buscas agora", use_container_width=True):
+            with st.spinner("Testando..."):
+                _df, _ver = test_engines()
+            st.caption(f"Biblioteca ddgs: {_ver}")
+            st.dataframe(_df, hide_index=True, use_container_width=True)
     with st.expander("💰 Custos e saldo"):
         _m = model.strip() or DEFAULT_MODELS[provider]
         _pi, _po = PRICES.get(_m, (0.0, 0.0))
@@ -1252,7 +1420,7 @@ def toggle_cart(k, o):
         if all(c["url"] != o["url"] for c in ss.cart):
             pf = ss.profile
             item = {f: o.get(f) for f in ("titulo", "fonte", "preco", "area_m2", "quartos", "aderencia", "motivo", "url",
-                                          "tipo_detectado", "tipo_flag", "verificado")}
+                                          "tipo_detectado", "tipo_flag", "verificado", "preco_origem", "preco_busca")}
             item.update({"finalidade": pf.get("finalidade"), "salvo_em": time.strftime("%d/%m %H:%M"),
                          "busca": f"{pf.get('bairro', '')}/{pf.get('cidade', '')} · {pf.get('finalidade', '')}"})
             ss.cart.append(item)
@@ -1467,6 +1635,44 @@ def pay_dialog(item):
                "Confirme as condições com bancos e administradoras.")
 
 
+def test_engines():
+    """Testa cada motor/backend com uma busca simples e mede o tempo. Também testa a conexão com o DuckDuckGo."""
+    import importlib.metadata as md
+    import pandas as pd
+
+    q = "apartamento para alugar pinheiros são paulo"
+    jobs = [(f"DuckDuckGo · {b}", (lambda b=b: ddg(q, 5, (b,)))) for b in ("auto", "duckduckgo", "bing", "brave", "google", "yahoo", "mojeek")]
+    for name, key in ENGINE_KEYS.items():
+        if secret(key):
+            jobs.append((name, (lambda name=name: ENGINES[name](q, 5))))
+
+    def conn():
+        r = requests.get("https://html.duckduckgo.com/html/", params={"q": "teste"}, headers=UA, timeout=8)
+        if r.status_code != 200:
+            raise RuntimeError(f"HTTP {r.status_code} (bloqueio/captcha)")
+        return [1]
+
+    jobs.append(("Conexão com html.duckduckgo.com", conn))
+
+    def run(job):
+        name, fn = job
+        t0 = time.perf_counter()
+        try:
+            res = fn()
+            out = ("✅ ok" if res or name.startswith("Conexão") else "⚠️ respondeu vazio"), len(res or []), ""
+        except Exception as e:
+            out = "❌ falhou", 0, f"{type(e).__name__}: {str(e)[:110]}"
+        return {"Teste": name, "Status": out[0], "Resultados": out[1], "ms": round((time.perf_counter() - t0) * 1000), "Erro": out[2]}
+
+    with cf.ThreadPoolExecutor(max_workers=4) as ex:
+        rows = list(ex.map(run, jobs))
+    try:
+        ver = md.version("ddgs")
+    except Exception:
+        ver = "não instalada (usando duckduckgo_search?)"
+    return pd.DataFrame(rows), ver
+
+
 def remove_selected():
     sel = set(ss.get("cart_rm", []))
     ss.cart = [c for i, c in enumerate(ss.cart) if f"{i + 1}. {c['titulo'][:50]}" not in sel]
@@ -1505,7 +1711,8 @@ with box:
                 "user_msg": prompt, "history": list(ss.messages), "profile": dict(ss.profile), "top3": ss.top3,
                 "provider": provider, "model": model.strip() or DEFAULT_MODELS[provider],
                 "cidade_default": cidade, "sites": sites or list(SITES)[:3], "attempt": 0,
-                "native_fb": native_fb, "native_used": False,
+                "native_fb": native_fb or motor == "IA (busca nativa)", "native_used": False, "engines": engines,
+                "allow_unverified": mostrar_nv,
                 "ratelimit": {}, "raw": {}, "dropped": [], "cands": [], "queries": [], "search_log": [], "llm_log": [],
                 "trace": [], "errors": [], "reply": "", "intent": "", "missing": [],
             }
