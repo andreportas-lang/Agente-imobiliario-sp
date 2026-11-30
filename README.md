@@ -32,6 +32,9 @@ ANTHROPIC_API_KEY = "sk-ant-..."
 **Opcionais, para uma busca mais estável** (o DuckDuckGo costuma bloquear servidores de nuvem):
 
 ```
+TAVILY_API_KEY = "tvly-..."   # Tavily: créditos mensais gratuitos (1 por busca básica)
+SEARXNG_URL = "https://..."   # sua instância SearXNG (gratuita se hospedada por você; ative o formato json)
+APIFY_TOKEN = "apify_api_..." # Apify: lê ZAP/Viva Real/QuintoAndar com proxies residenciais (pago por anúncio)
 SERPER_API_KEY = "..."   # resultados do Google via Serper.dev (há créditos gratuitos; confira o plano)
 BRAVE_API_KEY = "..."    # Brave Search API (confira o plano)
 DDG_PROXY = "http://usuario:senha@host:porta"   # proxy para o DuckDuckGo, se o IP do servidor estiver bloqueado
@@ -43,9 +46,18 @@ Se não houver secrets, o app tenta variáveis de ambiente com os mesmos nomes. 
 
 ## 3. Como o agente funciona (grafo)
 
+**Ordem das fontes (da mais eficiente para a mais cara):**
+1. **Coletores diretos:** o app lê a **página de busca do próprio portal** (QuintoAndar, Loft, Chaves na Mão, e qualquer outro site cuja URL de busca você cadastrar) e a API interna "glue" de ZAP e Viva Real. Cada consulta traz dezenas de anúncios atuais, já com preço e área, sem depender de buscador. Com 8 ou mais anúncios dentro dos critérios, o app **pula o buscador e o fallback pago**.
+2. **Apify** (opcional, `APIFY_TOKEN`): para portais que bloqueiam servidores de nuvem (ZAP e Viva Real usam Cloudflare). Você escolhe um ator da Apify Store e cadastra na barra lateral.
+3. **Buscadores** (só para os sites que os coletores não cobriram): Serper, Tavily, SearXNG, Brave e DuckDuckGo, nessa ordem no modo Automático.
+4. **Busca nativa da IA:** último recurso, paga por busca.
+
 O fluxo é um **grafo de nós**: cada nó faz uma tarefa e uma função de roteamento decide o próximo. Só alguns nós usam IA; o resto é código puro, o que reduz custo e tempo.
 
 ```
+extract ──► collect (coletores diretos) ──► (8+ anúncios bons?) ──► rank ...
+   │                                   └─ não ─► queries ──► search ──► ...
+   │
 extract ──► (conversa) ──► answer ──► FIM
    │
    ├─► (faltam dados) ──► ask ──► FIM
@@ -68,7 +80,8 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 | `extract` | Entende a mensagem e extrai bairro, cidade, valor máximo, finalidade (alugar/comprar), **tipo do imóvel**, área, quartos, vagas e extras. Classifica a intenção: nova busca ou conversa sobre as opções atuais. Se a IA falhar, usa regex para valor e área | Sim (curta) |
 | `ask` | Se faltar bairro, valor ou tamanho, pergunta ao usuário | Não |
 | `answer` | Responde dúvidas sobre as opções já mostradas, sem nova busca | Sim |
-| `queries` | Monta as buscas por site (`site:dominio/imovel ...`) mais uma busca aberta na web. Na 1ª tentativa é estrita (inclui tamanho); na 2ª é relaxada (sem tamanho) | Não |
+| `collect` | **Coletores diretos:** lê a página de busca de cada portal marcado (ou a API glue de ZAP/Viva Real, ou um ator Apify), em paralelo, com cache de 1 h. Extrai os anúncios de dados JSON-LD, do estado Next.js da página ou, se não houver, dos links de anúncio e do texto ao redor. Anúncios vindos daqui já contam como "no ar" e com preço atual, então não precisam ser reabertos | Não |
+| `queries` | Monta as buscas (só para os sites que os coletores não cobriram com 3+ anúncios) por site (`site:dominio/imovel ...`) mais uma busca aberta na web. Na 1ª tentativa é estrita (inclui tamanho); na 2ª é relaxada (sem tamanho) | Não |
 | `search` | Executa as buscas no DuckDuckGo (2 simultâneas, com pequeno intervalo entre elas), com timeout, troca de backend e cache. Com mais de 4 sites, agrupa as buscas em lotes de 3 sites (operador OR) para fazer menos requisições. Um **disjuntor** interrompe as buscas após 2 timeouts seguidos, **pausa o DuckDuckGo por 10 minutos** nas consultas seguintes (sem perder tempo com timeouts) e aciona a busca nativa da IA. O resultado da busca nativa fica em cache por 30 minutos, para não pagar duas vezes pela mesma busca. Cada site tem **variantes** de busca, da mais específica para a mais simples; se uma vier vazia, tenta a próxima | Não |
 | `native` | **Fallback**: usa a busca web nativa do provedor (OpenAI ou Claude) para achar anúncios. Roda no máximo 1 vez por pedido | Sim (com busca paga) |
 | `rank` | Descarta o que não é anúncio específico, aplica filtros e pontua os candidatos. Mantém até 10 | Não |
@@ -109,6 +122,7 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 - Provedor (OpenAI ou Claude) e **lista de seleção de modelos** (OpenAI: `gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4.1`, `gpt-4o`; Claude: `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-haiku-4-5`), com o preço por 1M de tokens ao lado. A opção *Outro (digitar ID)* aceita qualquer modelo. Padrões: `gpt-4o-mini` e `claude-haiku-5-5`.
 - Cidade padrão e seleção de sites (por padrão vêm marcados os 5 primeiros; Pilar Homes e Thura estão disponíveis na lista). O bloco **🌐 Domínios dos sites** permite editar o endereço de Tamaras, Pilar Homes e Thura.
 - Liga/desliga do fallback de busca nativa.
+- **🏗️ Coletores diretos (portais):** liga/desliga, UF padrão, API glue de ZAP/Viva Real (experimental), tabela de **modelos de URL de busca** por site (editável; dá para incluir Tamaras, Pilar Homes e Thura colando a URL de uma busca e trocando bairro/cidade pelos placeholders `{bairro_slug}`, `{cidade_slug}`, `{uf}`, `{aluguel_venda}` etc.) e tabela de **atores Apify** por site. O **Diagnóstico de busca** ganhou o botão *Testar coletores diretos*, e o Debug ganhou a aba **Coletores**.
 - **Motor de busca:** *Automático* (usa primeiro os motores com chave, depois o DuckDuckGo), DuckDuckGo, Serper (Google), Brave Search ou **IA (busca nativa)**, que pula o DuckDuckGo e usa a busca da própria IA (paga por busca). Quando o DuckDuckGo está pausado, a barra lateral avisa e oferece reativá-lo.
 - **Mostrar anúncios não verificados** (desligado por padrão).
 - **🔎 Diagnóstico de busca:** escolhe o backend do DuckDuckGo e o botão *Testar buscas agora* testa cada backend e cada motor com chave (status, resultados, tempo, erro), além da conexão com `html.duckduckgo.com` (200 = ok; 403 = bloqueio) e a versão da `ddgs`.
@@ -174,6 +188,7 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 
 - Muitos portais carregam preço e detalhes via JavaScript; o app lê apenas o HTML, então alguns anúncios ficam sem valor (sinalizado no card).
 - O DuckDuckGo pode atrasar ou bloquear IPs de nuvem; nesse caso entra o fallback de busca nativa.
+- **Coletores diretos:** os modelos de URL e a leitura das páginas foram testados com páginas simuladas, não contra os portais reais. Portais mudam o layout e alguns bloqueiam IPs de nuvem (ZAP e Viva Real usam Cloudflare). Use *Testar coletores diretos* para ver o que funciona no seu servidor e ajuste os modelos de URL se precisar. Ler páginas de portais pode contrariar os termos de uso deles: use para consulta pessoal.
 - A confirmação de cidade usa URL, título e descrição; anúncios legítimos sem a cidade nesses campos podem ser descartados.
 - Os dados vêm de busca pública: **confirme preço e disponibilidade no anúncio**.
 - No Streamlit Cloud, `usage_log.json` pode ser apagado quando o app reinicia e é compartilhado entre quem usa o app.

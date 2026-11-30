@@ -19,6 +19,7 @@ import hashlib
 import html as htmllib
 import unicodedata
 from pathlib import Path
+from urllib.parse import urljoin
 import json
 import random
 import os
@@ -67,12 +68,43 @@ PRICES = {
 }
 SEARCH_FEE = 0.01  # US$ por busca web nativa (OpenAI e Anthropic: ~US$ 10 / 1.000 buscas)
 USAGE_FILE = Path(__file__).with_name("usage_log.json")
+APIFY_PRICE_1K = 3.0  # US$ por 1.000 anúncios (ordem de grandeza dos atores de imóveis no Apify; confira o do seu ator)
+UF_NAMES = {"ac": "Acre", "al": "Alagoas", "ap": "Amapá", "am": "Amazonas", "ba": "Bahia", "ce": "Ceará",
+            "df": "Distrito Federal", "es": "Espírito Santo", "go": "Goiás", "ma": "Maranhão", "mt": "Mato Grosso",
+            "ms": "Mato Grosso do Sul", "mg": "Minas Gerais", "pa": "Pará", "pb": "Paraíba", "pr": "Paraná",
+            "pe": "Pernambuco", "pi": "Piauí", "rj": "Rio de Janeiro", "rn": "Rio Grande do Norte",
+            "rs": "Rio Grande do Sul", "ro": "Rondônia", "rr": "Roraima", "sc": "Santa Catarina", "sp": "São Paulo",
+            "se": "Sergipe", "to": "Tocantins"}
+CITY_UF = {"sao-paulo": "sp", "rio-de-janeiro": "rj", "belo-horizonte": "mg", "curitiba": "pr", "porto-alegre": "rs",
+           "brasilia": "df", "salvador": "ba", "recife": "pe", "fortaleza": "ce", "florianopolis": "sc",
+           "campinas": "sp", "santos": "sp", "guarulhos": "sp", "sao-bernardo-do-campo": "sp", "santo-andre": "sp",
+           "osasco": "sp", "barueri": "sp", "niteroi": "rj", "goiania": "go", "vitoria": "es", "manaus": "am",
+           "belem": "pa", "natal": "rn", "joao-pessoa": "pb", "maceio": "al", "aracaju": "se", "teresina": "pi",
+           "sao-luis": "ma", "cuiaba": "mt", "campo-grande": "ms", "ribeirao-preto": "sp", "sorocaba": "sp",
+           "sao-jose-dos-campos": "sp", "joinville": "sc", "londrina": "pr", "uberlandia": "mg"}
+# Coletores diretos: leem a página de busca do próprio portal (dezenas de anúncios atuais por consulta).
+# Placeholders: {bairro_slug} {cidade_slug} {uf} {UF} {estado} {alugar_comprar} {aluguel_venda} {para_alugar_a_venda}
+PAGE_COLLECTORS_DEFAULT = {
+    "QuintoAndar": "https://www.quintoandar.com.br/{alugar_comprar}/imovel/{bairro_slug}-{cidade_slug}-{uf}-brasil",
+    "Loft": "https://loft.com.br/{aluguel_venda}/imoveis/{uf}/{cidade_slug}/{bairro_slug}_{cidade_slug}_{uf}",
+    "Chaves na Mão": "https://www.chavesnamao.com.br/imoveis-{para_alugar_a_venda}/{uf}-{cidade_slug}/{bairro_slug}/",
+    "Tamaras": "", "Pilar Homes": "", "Thura": "",
+}
+# ZAP e Viva Real: API interna "glue" que o próprio site usa (não documentada; costuma bloquear IPs de nuvem)
+GLUE_COLLECTORS = {
+    "Viva Real": ("https://glue-api.vivareal.com/v2/listings", "www.vivareal.com.br"),
+    "ZAP Imóveis": ("https://glue-api.zapimoveis.com.br/v2/listings", "www.zapimoveis.com.br"),
+}
+GLUE_TIPOS = {"APARTMENT": "apartamento", "HOME": "casa", "CONDOMINIUM": "casa de condomínio", "PENTHOUSE": "cobertura",
+              "VILLAGE_HOUSE": "casa de vila", "TWO_STORY_HOUSE": "sobrado", "KITNET": "studio/kitnet", "FLAT": "apartamento",
+              "RESIDENTIAL_ALLOTMENT_LAND": "terreno"}
+APIFY_DEFAULT_INPUT = '{"startUrls": [{"url": "{search_url}"}], "maxItems": 40}'
 AREA_TOL_DOWN = 10   # tolerância máxima (m²) abaixo do tamanho pedido
 PRICE_TOL = 0.10     # tolerância de 10% acima do valor máximo
 # Só aceitamos URLs que apontam para UM imóvel (não páginas de busca/listagem)
 LISTING_RE = {
     "quintoandar.com.br": r"/imovel/\d+",
-    "loft.com.br": r"/imovel/",
+    "loft.com.br": r"/home/[A-Za-z0-9]{5,}|/imovel/",
     "vivareal.com.br": r"/imovel/",
     "zapimoveis.com.br": r"/imovel/",
     "imovelweb.com.br": r"/propriedades/",
@@ -82,7 +114,7 @@ LISTING_RE = {
     "thura.com.br": r"/imovel/|/(imoveis|apartamento|apartamentos|unidade|aluguel|locacao|venda)/[^?#]*\d{3,}",
     "maramores.com.br": r"/imovel/|/(imoveis|casa|casas|apartamento|apartamentos|unidade|aluguel|locacao|venda)/[^?#]*\d{3,}",
 }
-SITE_PATH = {"quintoandar.com.br": "/imovel", "loft.com.br": "/imovel", "vivareal.com.br": "/imovel",
+SITE_PATH = {"quintoandar.com.br": "/imovel", "loft.com.br": "/home", "vivareal.com.br": "/imovel",
              "zapimoveis.com.br": "/imovel", "chavesnamao.com.br": "/imovel", "imovelweb.com.br": "/propriedades"}
 
 
@@ -530,7 +562,7 @@ def usage_save(d):
         pass  # filesystem somente leitura: segue sem persistir
 
 
-PHASES = {"extract": "IA · entender pedido", "queries": "Busca web", "search": "Busca web",
+PHASES = {"extract": "IA · entender pedido", "collect": "Coletores diretos", "queries": "Busca web", "search": "Busca web",
           "native": "Busca nativa (IA)", "rank": "Ranking", "enrich": "Leitura dos anúncios",
           "select": "IA · escolher as 3", "answer": "IA · responder", "ask": "Resposta", "compose": "Resposta",
           "fail": "Resposta"}
@@ -543,12 +575,12 @@ def compute_eff(state, pin, pout):
     # OpenAI cobra um bloco fixo de ~8.000 tokens de entrada por busca nos modelos "mini" (estimativa)
     extra_in = 8000 * searches if state["provider"] == "OpenAI" and "mini" in state["model"].lower() else 0
     cost_tok = (tin + extra_in) * pin / 1e6 + tout * pout / 1e6
-    cost_search = searches * SEARCH_FEE
+    cost_search = searches * SEARCH_FEE + state.get("apify_items", 0) * APIFY_PRICE_1K / 1000
     phases = {}
     for t in state["trace"]:
         k = PHASES.get(t["nó"], t["nó"])
         phases[k] = phases.get(k, 0) + t["ms"]
-    busca = sum(phases.get(k, 0) for k in ("Busca web", "Busca nativa (IA)", "Leitura dos anúncios"))
+    busca = sum(phases.get(k, 0) for k in ("Coletores diretos", "Busca web", "Busca nativa (IA)", "Leitura dos anúncios"))
     return {"ts": time.time(), "provider": state["provider"], "model": state["model"],
             "cost_usd": cost_tok + cost_search, "cost_tokens": cost_tok, "cost_search": cost_search,
             "tin": tin, "tout": tout, "searches": searches, "llm_calls": len([x for x in log if x["nó"] != "native"]),
@@ -743,7 +775,8 @@ def site_name(url):
 
 
 DDG_CFG = {"backend": "auto", "proxy": None}  # ajustado pela barra lateral / secrets (DDG_PROXY)
-ENGINE_KEYS = {"Serper (Google)": "SERPER_API_KEY", "Brave Search": "BRAVE_API_KEY"}
+ENGINE_KEYS = {"Serper (Google)": "SERPER_API_KEY", "Tavily": "TAVILY_API_KEY", "SearXNG": "SEARXNG_URL",
+               "Brave Search": "BRAVE_API_KEY"}
 
 
 def ddg(query, n=8, backends=None):
@@ -799,7 +832,29 @@ def brave_search(query, n=8):
             for x in r.json().get("web", {}).get("results", []) if x.get("url")]
 
 
-ENGINES = {"DuckDuckGo": ddg, "Serper (Google)": serper_search, "Brave Search": brave_search}
+def tavily_search(query, n=8):
+    """Tavily (precisa de TAVILY_API_KEY). Plano gratuito com créditos mensais; 1 crédito por busca básica."""
+    key = secret("TAVILY_API_KEY")
+    r = requests.post("https://api.tavily.com/search", timeout=15,
+                      headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                      json={"api_key": key, "query": query, "max_results": n, "search_depth": "basic", "country": "brazil"})
+    r.raise_for_status()
+    return [{"href": x["url"], "title": x.get("title", ""), "body": x.get("content", "")}
+            for x in r.json().get("results", []) if x.get("url")]
+
+
+def searxng_search(query, n=8):
+    """Instância SearXNG (SEARXNG_URL, ex.: https://minha-instancia.com). Gratuito se você hospedar; precisa do formato json ativo."""
+    base = secret("SEARXNG_URL").rstrip("/")
+    r = requests.get(f"{base}/search", timeout=12, params={"q": query, "format": "json", "language": "pt-BR"},
+                     headers=UA)
+    r.raise_for_status()
+    return [{"href": x["url"], "title": x.get("title", ""), "body": x.get("content", "")}
+            for x in r.json().get("results", [])[:n] if x.get("url")]
+
+
+ENGINES = {"DuckDuckGo": ddg, "Serper (Google)": serper_search, "Tavily": tavily_search, "SearXNG": searxng_search,
+           "Brave Search": brave_search}
 
 
 def search_web(query, engines, n=8):
@@ -932,6 +987,264 @@ def fetch_meta(url):
 
 
 # ----------------------------------------------------------------------------
+# Coletores diretos (páginas de busca dos portais, API glue e Apify)
+# ----------------------------------------------------------------------------
+class _SafeDict(dict):
+    def __missing__(self, k):
+        return "{" + k + "}"
+
+
+def ensure_fin(p):
+    if "_finalidade_inferida" not in p:
+        p["_finalidade_inferida"] = not p.get("finalidade")
+    p["finalidade"] = p.get("finalidade") or ("alugar" if p["valor_max"] <= 20000 else "comprar")
+    return p["finalidade"]
+
+
+def coll_ctx(p, uf_default="sp"):
+    fin = ensure_fin(p)
+    uf = CITY_UF.get(norm(p.get("cidade")), (uf_default or "sp").lower())
+    rent = fin == "alugar"
+    return _SafeDict(bairro=p.get("bairro", ""), cidade=p.get("cidade", ""), bairro_slug=norm(p.get("bairro")),
+                     cidade_slug=norm(p.get("cidade")), uf=uf, UF=uf.upper(), estado=UF_NAMES.get(uf, ""),
+                     alugar_comprar="alugar" if rent else "comprar", aluguel_venda="aluguel" if rent else "venda",
+                     para_alugar_a_venda="para-alugar" if rent else "a-venda", business="RENTAL" if rent else "SALE",
+                     tipo=p.get("tipo") or "", valor_max=int(p["valor_max"]), area_min=int(p["area_m2"]) - AREA_TOL_DOWN)
+
+
+def _first(d, keys):
+    for k in keys:
+        if k in d and d[k] not in (None, "", [], {}):
+            v = d[k]
+            if isinstance(v, list):
+                v = v[0] if v and not isinstance(v[0], (dict, list)) else None
+            elif isinstance(v, dict):
+                v = v.get("value") or v.get("amount") or v.get("price")
+            if v not in (None, ""):
+                return v
+    return None
+
+
+def _num(v):
+    try:
+        return int(float(str(v).replace("R$", "").replace(".", "").replace(",", ".").strip())) if isinstance(v, str) \
+            else int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
+URL_KEYS = ("url", "link", "href", "canonicalUrl", "permalink", "listingUrl", "detailUrl", "urlImovel")
+RENT_KEYS = ("rentPrice", "rent", "aluguel", "valorAluguel", "monthlyRent", "rentValue")
+SALE_KEYS = ("salePrice", "valorVenda", "sellPrice")
+ANY_PRICE_KEYS = ("price", "preco", "valor", "listingPrice", "totalPrice")
+AREA_KEYS = ("usableAreas", "usableArea", "area", "areaUtil", "area_util", "privateArea", "livingArea", "totalArea",
+             "totalAreas", "areaM2", "m2", "floorSize")
+TITLE_KEYS = ("title", "name", "titulo", "headline")
+TYPE_KEYS = ("type", "unitTypes", "propertyType", "tipo", "houseType")
+HOOD_KEYS = ("neighbourhood", "neighborhood", "bairro", "regionName")
+CITY_KEYS = ("city", "cidade", "addressLocality")
+
+
+def listing_from_dict(d, base, fin, site):
+    """Tenta ler um anúncio (url, preço, área...) de um objeto JSON qualquer. Devolve None se não parecer anúncio."""
+    url = _first(d, URL_KEYS)
+    if isinstance(url, dict):
+        url = url.get("href")
+    if not url and "quintoandar" in base and str(d.get("id", "")).isdigit():
+        url = f"https://www.quintoandar.com.br/imovel/{d['id']}/{'alugar' if fin == 'alugar' else 'comprar'}"
+    if not isinstance(url, str):
+        return None
+    url = urljoin(base, url)
+    if not is_listing_url(url):
+        return None
+    price = None
+    for pi in d.get("pricingInfos") or []:  # formato ZAP/Viva Real
+        if isinstance(pi, dict) and pi.get("businessType") == ("RENTAL" if fin == "alugar" else "SALE"):
+            price = _num(pi.get("price"))
+    offers = d.get("offers")
+    if price is None and isinstance(offers, dict):
+        price = _num(offers.get("price") or offers.get("lowPrice"))
+    if price is None:
+        keys = (RENT_KEYS if fin == "alugar" else SALE_KEYS) + ANY_PRICE_KEYS
+        price = _num(_first(d, keys))
+    area = _num(_first(d, AREA_KEYS))
+    if area is not None and not 10 <= area <= 5000:
+        area = None
+    if not price and not area:
+        return None
+    tipo = _first(d, TYPE_KEYS)
+    tipo = GLUE_TIPOS.get(str(tipo), str(tipo or "")).lower()
+    addr = d.get("address") if isinstance(d.get("address"), dict) else d
+    hood, city = _first(addr, HOOD_KEYS) or _first(d, HOOD_KEYS), _first(addr, CITY_KEYS) or _first(d, CITY_KEYS)
+    title = str(_first(d, TITLE_KEYS) or "").strip()
+    quartos = _num(_first(d, ("bedrooms", "quartos", "dormitorios", "rooms")))
+    label = " ".join(x for x in (tipo.capitalize() if tipo else "Imóvel", f"{area} m²" if area else "",
+                                 f"em {hood}" if hood else "") if x)
+    return {"url": url, "fonte": site, "titulo": (title or label)[:160],
+            "trecho": f"{tipo} {label}. {hood or ''}, {city or ''}. {quartos or ''} quartos"[:350],
+            "preco": price, "area": area, "quartos": quartos, "cidade_item": str(city or "")}
+
+
+def _walk_json(obj, found, budget):
+    if budget[0] <= 0:
+        return
+    budget[0] -= 1
+    if isinstance(obj, dict):
+        found.append(obj)
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                _walk_json(v, found, budget)
+    elif isinstance(obj, list):
+        for v in obj:
+            if isinstance(v, (dict, list)):
+                _walk_json(v, found, budget)
+
+
+def extract_listings(html, base, fin, site):
+    """Extrai anúncios de uma página de busca: JSON-LD > dados JSON embutidos (Next.js etc.) > links da página."""
+    out = {}
+    blobs = re.findall(r'<script[^>]+type="application/(?:ld\+)?json"[^>]*>(.*?)</script>', html, re.S | re.I)
+    blobs += re.findall(r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S | re.I)
+    blobs += re.findall(r'window\.__(?:INITIAL_STATE|PRELOADED_STATE|NUXT|APOLLO_STATE)__\s*=\s*(\{.*?\});?\s*</script>',
+                        html, re.S)
+    for b in blobs:
+        try:
+            data = json.loads(b)
+        except ValueError:
+            continue
+        dicts = []
+        _walk_json(data, dicts, [200_000])
+        for d in dicts:
+            it = listing_from_dict(d, base, fin, site)
+            if it and (it["url"] not in out or (it["preco"] and not out[it["url"]]["preco"])):
+                out[it["url"]] = it
+    if len(out) < 3:  # sem dados estruturados: lê os links de anúncio e o texto ao redor
+        for m in re.finditer(r'<a\b[^>]*href="([^"#]+)"[^>]*>(.*?)</a>', html, re.S | re.I):
+            url = urljoin(base, m.group(1))
+            if url in out or not is_listing_url(url) or urlparse(url).netloc.replace("www.", "") not in base:
+                continue
+            ctx = re.sub(r"<[^>]+>", " ", html[m.start():m.end() + 1500])
+            ctx = re.sub(r"\s+", " ", ctx)[:400]
+            pr, ar = first_price(ctx), first_area(ctx)
+            inner = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(2))).strip()
+            title = inner if len(inner) >= 8 else ctx
+            if ar and str(ar) not in title:
+                title += f" · {ar} m²"
+            if pr or ar:
+                out[url] = {"url": url, "fonte": site, "titulo": title[:120], "trecho": ctx, "preco": pr, "area": ar,
+                            "quartos": None, "cidade_item": ""}
+    return list(out.values())
+
+
+def collect_page(site, tmpl, ctx, fin):
+    url = tmpl.format_map(ctx)
+    r = http_get(url)
+    if r.status_code >= 400:
+        raise RuntimeError(f"HTTP {r.status_code}{' (bloqueio)' if r.status_code in (403, 429) else ''}")
+    probe = norm(r.text[:3000]).replace("-", " ")
+    if any(h in probe for h in BLOCKED_HINTS):
+        raise RuntimeError("página anti-robô (captcha)")
+    return extract_listings(r.text[:3_000_000], str(r.url), fin, site), url
+
+
+def collect_glue(site, ctx, fin):
+    api, dom = GLUE_COLLECTORS[site]
+    params = {"business": ctx["business"], "listingType": "USED", "categoryPage": "RESULT", "size": 24, "from": 0,
+              "addressCountry": "Brasil", "addressState": ctx["estado"], "addressCity": ctx["cidade"],
+              "addressNeighborhood": ctx["bairro"]}
+    hdr = {"x-domain": dom, "Origin": f"https://{dom}", "Referer": f"https://{dom}/", "Accept": "application/json"}
+    try:
+        from curl_cffi import requests as creq
+        r = creq.get(api, params=params, headers=hdr, impersonate="chrome", timeout=10)
+    except ImportError:
+        r = requests.get(api, params=params, headers={**UA, **hdr}, timeout=10)
+    if r.status_code >= 400:
+        raise RuntimeError(f"HTTP {r.status_code}{' (bloqueio do Cloudflare)' if r.status_code in (403, 429, 503) else ''}")
+    rows = (((r.json() or {}).get("search") or {}).get("result") or {}).get("listings") or []
+    out = []
+    for row in rows:
+        L = dict(row.get("listing") or {})
+        href = (row.get("link") or {}).get("href")
+        if href:
+            L["url"] = href
+        it = listing_from_dict(L, f"https://{dom}", fin, site)
+        if it:
+            out.append(it)
+    return out, f"{api}?addressCity={ctx['cidade']}&addressNeighborhood={ctx['bairro']}"
+
+
+def _fill(obj, ctx):
+    if isinstance(obj, str):
+        return obj.format_map(ctx)
+    if isinstance(obj, list):
+        return [_fill(x, ctx) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _fill(v, ctx) for k, v in obj.items()}
+    return obj
+
+
+def collect_apify(site, actor, input_tmpl, ctx, fin):
+    """Roda um ator do Apify (proxies residenciais; contorna bloqueios). Precisa de APIFY_TOKEN nos secrets. Pago por item."""
+    body = _fill(json.loads(input_tmpl or APIFY_DEFAULT_INPUT), ctx)
+    r = requests.post(f"https://api.apify.com/v2/acts/{actor.strip().replace('/', '~')}/run-sync-get-dataset-items",
+                      params={"token": secret("APIFY_TOKEN"), "timeout": 150, "maxItems": 40, "clean": 1},
+                      json=body, timeout=170)
+    if r.status_code >= 400:
+        raise RuntimeError(f"Apify HTTP {r.status_code}: {r.text[:120]}")
+    items = r.json() if isinstance(r.json(), list) else []
+    out = []
+    dom = SITES.get(site, "")
+    for d in items:
+        if isinstance(d, dict):
+            it = listing_from_dict(d, f"https://www.{dom}", fin, site)
+            if it:
+                out.append(it)
+    return out, f"apify:{actor}", len(items)
+
+
+def run_collectors(p, sites, cfg):
+    """Roda os coletores dos sites marcados, em paralelo. Devolve (anúncios, log, itens cobrados no Apify)."""
+    ctx = coll_ctx(p, cfg.get("uf"))
+    fin = p["finalidade"]
+    jobs = []
+    for site in sites:
+        ap = (cfg.get("apify") or {}).get(site) or {}
+        if cfg.get("apify_on") and ap.get("actor"):
+            ctx_site = _SafeDict(ctx, search_url=(cfg.get("pages", {}).get(site) or "").format_map(ctx))
+            jobs.append((site, "Apify", lambda site=site, ap=ap, c=ctx_site: collect_apify(site, ap["actor"], ap.get("input"), c, fin)))
+        elif site in GLUE_COLLECTORS and cfg.get("glue_on", True):
+            jobs.append((site, "API glue", lambda site=site: collect_glue(site, ctx, fin)))
+        elif (cfg.get("pages") or {}).get(site):
+            jobs.append((site, "Página de busca", lambda site=site: collect_page(site, cfg["pages"][site], ctx, fin)))
+
+    def run(job):
+        site, metodo, fn = job
+        t0 = time.perf_counter()
+        key = f"coll:{site}:{metodo}:{json.dumps(dict(ctx), sort_keys=True, ensure_ascii=False)}"
+        try:
+            res, hit = cached(key, fn)
+            items, where = res[0], res[1]
+            billed = res[2] if len(res) > 2 and not hit else 0
+            if not items:
+                CACHE.pop(key, None)
+            return items, {"site": site, "método": metodo, "status": "✅ ok" if items else "⚠️ 0 anúncios",
+                           "anúncios": len(items), "cache": hit, "ms": round((time.perf_counter() - t0) * 1000),
+                           "erro": "", "url": where}, billed
+        except Exception as e:
+            return [], {"site": site, "método": metodo, "status": "❌ falhou", "anúncios": 0, "cache": False,
+                        "ms": round((time.perf_counter() - t0) * 1000), "erro": f"{type(e).__name__}: {str(e)[:120]}",
+                        "url": ""}, 0
+
+    items, log, billed = [], [], 0
+    with cf.ThreadPoolExecutor(max_workers=4) as ex:
+        for it, lg, b in ex.map(run, jobs):
+            items += it
+            log.append(lg)
+            billed += b
+    return items, log, billed
+
+
+# ----------------------------------------------------------------------------
 # Nós do grafo
 # ----------------------------------------------------------------------------
 def n_extract(s):
@@ -971,7 +1284,7 @@ def n_extract(s):
 def r_after_extract(s):
     if s["intent"] == "conversa":
         return "answer"
-    return "ask" if s["missing"] else "queries"
+    return "ask" if s["missing"] else "collect"
 
 
 def n_ask(s):
@@ -991,21 +1304,49 @@ def n_answer(s):
     return "resposta de acompanhamento"
 
 
+def n_collect(s):
+    """1ª fonte: páginas de busca dos próprios portais. Dezenas de anúncios atuais, com preço e área, sem buscador."""
+    cfg = s.get("coll_cfg") or {}
+    if not cfg.get("on", True):
+        return "coletores diretos desligados"
+    p = s["profile"]
+    items, log, billed = run_collectors(p, s["sites"], cfg)
+    s["collect_log"], s["apify_items"] = log, s.get("apify_items", 0) + billed
+    per_site = {}
+    for it in items:
+        if it["url"] in s["raw"]:
+            continue
+        city = it.pop("cidade_item", "")
+        it["trecho"] = f"{it['trecho']} {city or p['cidade']}"  # a busca foi feita na cidade pedida
+        it.update({"direto": True, "verificado": True, "preco_origem": "portal"})
+        s["raw"][it["url"]] = it
+        per_site[it["fonte"]] = per_site.get(it["fonte"], 0) + 1
+    s["collected_sites"] = {k for k, v in per_site.items() if v >= 3}
+    min_area = int(p["area_m2"]) - AREA_TOL_DOWN
+    s["direct_ok"] = sum(1 for it in s["raw"].values() if it.get("direto") and (not it["area"] or it["area"] >= min_area)
+                         and (not it["preco"] or it["preco"] <= p["valor_max"] * (1 + PRICE_TOL)))
+    falhas = sum(1 for x in log if x["erro"])
+    return (f"{sum(per_site.values())} anúncios diretos de {len(per_site)} site(s); {s['direct_ok']} dentro dos critérios; "
+            f"{falhas} coletor(es) falharam")
+
+
+def r_after_collect(s):
+    # com anúncios diretos suficientes, nem consulta buscador: economiza tempo e evita o fallback pago
+    return "rank" if s.get("direct_ok", 0) >= 8 else "queries"
+
+
 def n_queries(s):
     p, mode = s["profile"], s["attempt"]
-    if "_finalidade_inferida" not in p:
-        p["_finalidade_inferida"] = not p.get("finalidade")
-    fin = p.get("finalidade") or ("alugar" if p["valor_max"] <= 20000 else "comprar")
-    p["finalidade"] = fin
+    fin = ensure_fin(p)
     tq = TIPO_QUERY.get(p.get("tipo"), p.get("tipo") or "imóvel")
     base = f"{fin} {tq} {p['bairro']} {p['cidade']}"
     area, val = int(p["area_m2"]), int(p["valor_max"])
     extras = f" {int(p['quartos'])} quartos" if p.get("quartos") else ""
-    names = list(s["sites"])
+    names = [n for n in s["sites"] if n not in s.get("collected_sites", set())]  # já cobertos pelo coletor direto
     # até 4 sites: uma busca por site. Mais que isso: lotes de 3 sites com OR, para não estourar o limite do DuckDuckGo
     groups = [[n] for n in names] if len(names) <= 4 else [names[i:i + 3] for i in range(0, len(names), 3)]
     qs = []
-    for g in groups:
+    for g in [g for g in groups if g]:
         with_path = " OR ".join(f"site:{SITES[n]}{SITE_PATH.get(SITES[n], '')}" for n in g)
         no_path = " OR ".join(f"site:{SITES[n]}" for n in g)
         if len(g) > 1:
@@ -1119,31 +1460,37 @@ def n_native(s):
 
 def n_rank(s):
     p = s["profile"]
-    bairro = p["bairro"].lower()
-    s["dropped"], cands = [], []
+    bairro = norm(p["bairro"])
+    cands = []
     for c in s["raw"].values():
         if not is_listing_url(c["url"]):
             s["dropped"].append({"url": c["url"], "motivo": "página de busca/listagem, não é um anúncio específico"})
             continue
         text = f"{c['titulo']} {c['trecho']}"
-        c["preco"] = ok_price(first_price(text) or c.get("preco"), p["finalidade"])
-        c["area"] = first_area(text) or c.get("area")
+        if c.get("direto"):  # dados estruturados do portal valem mais que o texto
+            c["preco"] = ok_price(c.get("preco"), p["finalidade"]) or ok_price(first_price(text), p["finalidade"])
+            c["area"] = c.get("area") or first_area(text)
+        else:
+            c["preco"] = ok_price(first_price(text) or c.get("preco"), p["finalidade"])
+            c["area"] = first_area(text) or c.get("area")
         why = reject_reason(c, p)
         if why:
             s["dropped"].append({"url": c["url"], "motivo": why})
             continue
-        c["score"] = (2 * (bairro in (text + c["url"]).lower()) + 2 * bool(c["preco"]) + 2 * bool(c["area"])
-                      + (1 if c["area"] and c["area"] >= p["area_m2"] else 0) + (2 if c.get("tipo_ok") else 0))
+        c["score"] = (2 * (bairro in norm(text + " " + c["url"])) + 2 * bool(c["preco"]) + 2 * bool(c["area"])
+                      + (1 if c["area"] and c["area"] >= p["area_m2"] else 0) + (2 if c.get("tipo_ok") else 0)
+                      + (3 if c.get("direto") else 0))
         cands.append(c)
     cands.sort(key=lambda c: c["score"], reverse=True)
-    s["cands"] = cands[:10]
-    return f"{len(s['cands'])} candidatos ({len(s['dropped'])} descartados de {len(s['raw'])})"
+    s["cands"] = cands[:20]
+    nd = sum(1 for c in s["cands"] if c.get("direto"))
+    return f"{len(s['cands'])} candidatos ({nd} diretos dos portais; {len(s['dropped'])} descartados de {len(s['raw'])})"
 
 
 def n_enrich(s):
     """Abre TODOS os candidatos: confirma que o anúncio está no ar e lê preço/área/cidade/tipo ATUAIS da página."""
     p = s["profile"]
-    todo = [c for c in s["cands"] if "meta" not in c]
+    todo = [c for c in s["cands"] if "meta" not in c and not c.get("direto")]  # diretos já vêm atuais do portal
 
     def one(c):
         try:
@@ -1184,6 +1531,8 @@ def n_enrich(s):
     s["cands"] = keep
     ok = sum(1 for c in todo if "erro" not in c["meta"] and c["meta"].get("status", 0) < 400)
     ver = sum(1 for c in keep if c.get("verificado"))
+    if not todo:
+        return f"{len(keep)} candidatos após filtros (todos vindos direto dos portais; nenhuma página precisou ser aberta)"
     corr = sum(1 for c in keep if c.get("preco_busca"))
     return (f"{ok}/{len(todo)} páginas lidas; {ver} confirmadas no ar; {corr} preços corrigidos pela página; "
             f"{len(keep)} candidatos após filtros")
@@ -1198,10 +1547,12 @@ def n_select(s):
     if not pool:
         s["top3"] = []
         return "sem candidatos após os filtros"
+    pool = pool[:15]  # até 15 candidatos para a IA (controla tokens)
     min_area = int(p["area_m2"]) - AREA_TOL_DOWN
     compact = [{"id": i, "fonte": c["fonte"], "titulo": c["titulo"][:120], "trecho": c["trecho"][:350],
                 "preco_detectado": c.get("preco"), "area_detectada": c.get("area"),
-                "tipo_detectado": main_tipo(set(c.get("tipos", []))), "verificado": bool(c.get("verificado"))}
+                "tipo_detectado": main_tipo(set(c.get("tipos", []))), "verificado": bool(c.get("verificado")),
+                "do_portal": bool(c.get("direto")), "quartos": c.get("quartos")}
                for i, c in enumerate(pool)]
     crit = {k: v for k, v in p.items() if not k.startswith("_")}
     system = ("Você é um corretor especialista. Escolha até 3 anúncios que melhor atendem aos critérios, SOMENTE entre "
@@ -1285,6 +1636,7 @@ def n_fail(s):
 def build_graph():
     g = Graph(entry="extract")
     g.node("extract", n_extract).edge("extract", r_after_extract)
+    g.node("collect", n_collect).edge("collect", r_after_collect)
     g.node("ask", n_ask).edge("ask", "END")
     g.node("answer", n_answer).edge("answer", "END")
     g.node("queries", n_queries).edge("queries", "search")
@@ -1298,7 +1650,7 @@ def build_graph():
     return g
 
 
-LABELS = {"extract": "Entendendo o pedido", "queries": "Montando buscas", "search": "Buscando nos sites", "native": "Busca nativa da IA (fallback)",
+LABELS = {"extract": "Entendendo o pedido", "collect": "Lendo os portais diretamente", "queries": "Montando buscas", "search": "Buscando nos sites", "native": "Busca nativa da IA (fallback)",
           "rank": "Filtrando candidatos", "enrich": "Lendo anúncios", "select": "Escolhendo as 3 melhores",
           "answer": "Respondendo", "ask": "Verificando dados", "compose": "Finalizando", "fail": "Tratando erro"}
 
@@ -1355,7 +1707,43 @@ with st.sidebar:
             CACHE.pop("ddg_down_until", None)
             st.rerun()
     if not _keyed:
-        st.caption("Dica: com `SERPER_API_KEY` (Google via Serper) ou `BRAVE_API_KEY` nos secrets, a busca fica bem mais estável.")
+        st.caption("Dica: `TAVILY_API_KEY` (créditos mensais grátis) ou `SERPER_API_KEY` (cota inicial grátis) nos secrets "
+                   "deixam a busca complementar bem mais estável que o DuckDuckGo.")
+    with st.expander("🏗️ Coletores diretos (portais)", expanded=False):
+        import pandas as _pd
+
+        coll_on = st.toggle("Ler os portais diretamente (recomendado)", value=True, key="coll_on",
+                            help="Lê a página de busca de cada portal: dezenas de anúncios atuais por consulta, com preço e "
+                                 "área. Com 8+ opções boas, o buscador e o fallback pago nem são usados.")
+        coll_uf = st.text_input("UF padrão", "SP", max_chars=2, key="coll_uf",
+                                help="Usada quando a cidade não está na lista interna (capitais e grandes cidades já são reconhecidas).")
+        glue_on = st.toggle("ZAP e Viva Real via API interna (experimental)", value=True, key="glue_on",
+                            help="Costuma ser bloqueada em servidores de nuvem (Cloudflare). Se falhar, use o Apify abaixo.")
+        ss.setdefault("coll_pages", _pd.DataFrame([{"Site": k, "Modelo de URL de busca": v}
+                                                   for k, v in PAGE_COLLECTORS_DEFAULT.items()]))
+        pages_df = st.data_editor(ss.coll_pages, num_rows="dynamic", hide_index=True, use_container_width=True,
+                                  key="ed_pages", column_config={"Site": st.column_config.SelectboxColumn(options=list(SITES))})
+        st.caption("Placeholders: {bairro_slug} {cidade_slug} {uf} {UF} {estado} {alugar_comprar} {aluguel_venda} "
+                   "{para_alugar_a_venda}. Para Tamaras, Pilar Homes e Thura: abra uma busca no site, copie a URL e "
+                   "troque bairro/cidade pelos placeholders.")
+        st.markdown("**Apify** (opcional, pago por anúncio; contorna bloqueios com proxies residenciais)")
+        st.caption("Token (secret APIFY_TOKEN): " + ("configurado" if secret("APIFY_TOKEN") else "não configurado"))
+        ss.setdefault("coll_apify", _pd.DataFrame([{"Site": k, "Ator": "", "Input (JSON)": APIFY_DEFAULT_INPUT}
+                                                   for k in ("ZAP Imóveis", "Viva Real", "QuintoAndar")]))
+        apify_df = st.data_editor(ss.coll_apify, num_rows="dynamic", hide_index=True, use_container_width=True,
+                                  key="ed_apify", column_config={"Site": st.column_config.SelectboxColumn(options=list(SITES))})
+        st.caption("Ator no formato usuario/nome-do-ator (escolha um na Apify Store). Adapte o Input ao formato do ator; "
+                   "aceita os mesmos placeholders e {search_url} (o modelo de URL do site, já preenchido).")
+        _apify_cfg = {}
+        for _, _r in apify_df.fillna("").iterrows():
+            if str(_r["Ator"]).strip():
+                _apify_cfg[_r["Site"]] = {"actor": str(_r["Ator"]).strip(), "input": str(_r["Input (JSON)"]).strip()}
+        coll_cfg = {"on": coll_on, "uf": (coll_uf or "sp").lower(), "glue_on": glue_on,
+                    "pages": {str(_r["Site"]): str(_r["Modelo de URL de busca"]).strip()
+                              for _, _r in pages_df.fillna("").iterrows() if str(_r["Modelo de URL de busca"]).strip()},
+                    "apify": _apify_cfg, "apify_on": bool(secret("APIFY_TOKEN"))}
+        st.caption("⚖️ Ler páginas de portais pode contrariar os termos de uso deles. Use para consulta pessoal; "
+                   "o app guarda os resultados em cache por 1 hora para não repetir acessos.")
     with st.expander("🌐 Domínios dos sites"):
         for _n in ("Tamaras", "Pilar Homes", "Thura"):
             _d = st.text_input(_n, SITES[_n], key=f"dom_{_n}")
@@ -1380,6 +1768,16 @@ with st.sidebar:
                 _df, _ver = test_engines()
             st.caption(f"Biblioteca ddgs: {_ver}")
             st.dataframe(_df, hide_index=True, use_container_width=True)
+        if st.button("Testar coletores diretos", use_container_width=True,
+                     help="Consulta de exemplo nos sites marcados: Pinheiros, São Paulo, compra, 80 m², até R$ 3 milhões."):
+            with st.spinner("Lendo os portais..."):
+                _items, _log, _ = run_collectors({"bairro": "Pinheiros", "cidade": "São Paulo", "valor_max": 3_000_000,
+                                                  "area_m2": 80, "finalidade": "comprar"}, sites, coll_cfg)
+            if _log:
+                st.dataframe(_log, hide_index=True, use_container_width=True)
+                st.caption(f"{len(_items)} anúncios lidos no total.")
+            else:
+                st.info("Nenhum site marcado tem coletor configurado.")
     with st.expander("💰 Custos e saldo"):
         _m = model.strip() or DEFAULT_MODELS[provider]
         _pi, _po = PRICES.get(_m, (0.0, 0.0))
@@ -1712,7 +2110,7 @@ with box:
                 "provider": provider, "model": model.strip() or DEFAULT_MODELS[provider],
                 "cidade_default": cidade, "sites": sites or list(SITES)[:3], "attempt": 0,
                 "native_fb": native_fb or motor == "IA (busca nativa)", "native_used": False, "engines": engines,
-                "allow_unverified": mostrar_nv,
+                "allow_unverified": mostrar_nv, "coll_cfg": coll_cfg, "collect_log": [], "apify_items": 0,
                 "ratelimit": {}, "raw": {}, "dropped": [], "cands": [], "queries": [], "search_log": [], "llm_log": [],
                 "trace": [], "errors": [], "reply": "", "intent": "", "missing": [],
             }
@@ -1825,7 +2223,10 @@ with right:
             else:
                 for e in s["errors"]:
                     st.error(e)
-                t = st.tabs(["Grafo", "LLM", "Buscas", "Candidatos", "Descartados", "Estado"])
+                t = st.tabs(["Grafo", "LLM", "Buscas", "Candidatos", "Descartados", "Estado", "Coletores"])
+                with t[6]:
+                    st.caption("Leitura direta dos portais (1ª fonte). Sites com 3+ anúncios aqui não passam pelo buscador.")
+                    st.dataframe(s.get("collect_log", []), use_container_width=True)
                 with t[0]:
                     st.dataframe(s["trace"], use_container_width=True)
                     st.caption(f"Tempo total: {sum(x['ms'] for x in s['trace'])} ms")
