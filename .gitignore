@@ -1,2 +1,6 @@
 __pycache__/
 .pytest_cache/
+agente.db*
+cart.json
+usage_log.json
+.streamlit/secrets.toml

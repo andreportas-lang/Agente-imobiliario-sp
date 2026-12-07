@@ -10,12 +10,17 @@ O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido na bar
 
 | Arquivo | Função |
 |---|---|
-| `app.py` | Todo o app: grafo, busca, filtros, chamadas de IA e interface |
-| `reforma.py` | Módulo de reforma, sem Streamlit: lê descrição/fotos/idade do anúncio, classifica o estado do imóvel e monta os pacotes leve, médio e completo com custo por m² e prazo |
-| `tests/` | Testes do módulo de reforma (`python -m pytest tests`) |
+| `app.py` | Interface Streamlit (barra lateral, conversa, abas e janela de pagamento) |
+| `agente/config.py` | Constantes: sites, modelos, preços, tolerâncias |
+| `agente/busca/` | `web.py` (buscadores e leitura de anúncios), `coleta.py` (coletores diretos, API glue, Apify), `filtros.py` (preço, área, tipo, descarte), `grafo.py` (nós do grafo) |
+| `agente/pagamento.py` | Cálculos de à vista, financiamento SAC/Price, consórcio, CET e comparativo. Sem Streamlit |
+| `agente/reforma.py` | Reforma, sem Streamlit: lê descrição/fotos/idade do anúncio, classifica o estado do imóvel e monta os pacotes leve, médio e completo com custo por m² e prazo |
+| `agente/persistencia.py` | Carrinho, conversa, histórico de buscas e custos em banco (SQLite ou Postgres/Supabase) |
+| `agente/llm.py`, `agente/motor.py`, `agente/infra.py`, `agente/eficiencia.py` | Chamadas de IA, motor do grafo, cache/secrets e cálculo de custo por consulta |
+| `agente/ui/` | HTML dos cards, CSS e formatação |
+| `tests/` | Testes (`pip install -r requirements-dev.txt && pytest`) |
 | `requirements.txt` | Dependências (`streamlit`, `openai`, `anthropic`, `requests`, `ddgs`, `curl_cffi`). O `curl_cffi` é opcional: faz as requisições com "impressão digital" de navegador, o que ajuda a verificar anúncios em sites que bloqueiam robôs |
-| `usage_log.json` | Criado automaticamente. Guarda histórico de custos e saldo informado |
-| `cart.json` | Criado automaticamente. Guarda os imóveis do carrinho |
+| `agente.db` | Criado automaticamente (SQLite) quando não há `DATABASE_URL`. Na primeira execução importa `cart.json` e `usage_log.json` da versão antiga, se existirem |
 
 ## 2. Como rodar
 
@@ -41,6 +46,15 @@ SERPER_API_KEY = "..."   # resultados do Google via Serper.dev (há créditos gr
 BRAVE_API_KEY = "..."    # Brave Search API (confira o plano)
 DDG_PROXY = "http://usuario:senha@host:porta"   # proxy para o DuckDuckGo, se o IP do servidor estiver bloqueado
 ```
+
+**Banco de dados** (carrinho, conversa, histórico de buscas e custos):
+
+```
+DATABASE_URL = "postgresql://usuario:senha@host:5432/postgres"  # Postgres/Supabase: os dados sobrevivem a reinícios
+DB_PATH = "/caminho/agente.db"                                   # opcional: onde fica o SQLite (padrão: agente.db)
+```
+
+Sem `DATABASE_URL`, usa SQLite local. **No Streamlit Community Cloud o disco é apagado quando o app reinicia**, então lá use Postgres (no Supabase: Project Settings > Database > Connection string, modo pooler).
 
 Se não houver secrets, o app tenta variáveis de ambiente com os mesmos nomes. Espaços e aspas coladas por engano são removidos.
 
@@ -137,7 +151,8 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 **Direita (abas: Resultado, Carrinho, Debug e Eficiência; mesma altura da conversa, com scroll):**
 - **🏘️ Resultado** (padrão): até 3 cards com posição, site de origem, valor abreviado (ex.: R$ 1,1MM, R$ 850 mil), área, quartos, barra de aderência, motivo, alertas e botão "Abrir anúncio".
 - **🐞 Debug:** erros; trace do grafo com tempo por nó; chamadas de IA (prompt enviado, tokens, motivo da parada, resposta); buscas e erros; candidatos; descartados com motivo; estado.
-- **🛒 Carrinho:** cada card tem a opção *Guardar no carrinho*. O carrinho compara os imóveis salvos em tabela (preço, área, R$/m², quartos, aderência, link), destaca menor preço, maior área e menor R$/m², tem gráfico de R$/m², permite remover itens e exporta CSV. **Ao clicar em uma linha da tabela, abre a janela de avaliação de pagamento** (veja a seção 6.1). É salvo em `cart.json` (pode ser apagado quando o app reinicia no Streamlit Cloud; use o CSV como backup).
+- **🛒 Carrinho:** cada card tem a opção *Guardar no carrinho*. O carrinho compara os imóveis salvos em tabela (preço, área, R$/m², quartos, aderência, link), destaca menor preço, maior área e menor R$/m², tem gráfico de R$/m², permite remover itens e exporta CSV. **Ao clicar em uma linha da tabela, abre a janela de avaliação de pagamento** (veja a seção 6.1). É salvo no banco (veja *Banco de dados* na seção 2).
+- **🕘 Histórico:** buscas concluídas, com as 3 opções de cada uma; *Reabrir no Resultado* mostra de novo os cards. A conversa também fica gravada e volta ao abrir o app; *Nova conversa* apaga só a conversa.
 - **⚡ Eficiência:**
   - *Última consulta:* custo (US$ e R$), tempo total, tempo de busca, tokens, buscas nativas, cache e gráfico de tempo por etapa.
   - *Acumulado do provedor:* consultas, gasto, custo e tempo médios, gráfico por consulta.
@@ -168,7 +183,7 @@ A seção **🔨 Reforma** estima o estado do imóvel e o custo de deixá-lo pro
 - **Pacotes** com R$/m² (referência e faixa), total e prazo: leve (R$ 250–650/m², pintura e reparos), médio (R$ 700–1.600/m², pisos, banheiro e cozinha parciais) e completo (R$ 1.500–3.800/m², elétrica e hidráulica novas). Ajuste por padrão de acabamento (econômico ×0,8, médio ×1, alto ×1,5). O pacote sugerido segue o estado.
 - O pacote escolhido entra no **total pago** de todas as opções como pagamento à vista com recursos próprios, e o prazo da obra aparece na coluna Posse.
 
-Suposições: custos de São Paulo capital em 2026, mão de obra + material, sem projeto nem móveis planejados (guias Lar Pontual, out/2026, e meutudo, jan/2026); prazos com uma equipe. Ajuste as tabelas `PACOTES` e `PADRAO` em `reforma.py`.
+Suposições: custos de São Paulo capital em 2026, mão de obra + material, sem projeto nem móveis planejados (guias Lar Pontual, out/2026, e meutudo, jan/2026); prazos com uma equipe. Ajuste as tabelas `PACOTES` e `PADRAO` em `agente/reforma.py`.
 
 ### Sobre o saldo
 OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de API. O app desconta o custo de cada consulta do saldo que você digitar. É uma **estimativa** (só considera consultas feitas por este app). O saldo real fica no console de cobrança do provedor.
@@ -178,7 +193,7 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 
 ---
 
-## 7. Configurações no código (`app.py`)
+## 7. Configurações no código (`agente/config.py`)
 
 | Constante | Significado |
 |---|---|
@@ -191,7 +206,7 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 | `PRICES` | Preços de modelos (US$ por 1M de tokens) |
 | `SEARCH_FEE` | Taxa por busca nativa (US$ 0,01) |
 | `CACHE_TTL` | Tempo do cache (3600 s) |
-| `H` | Altura dos painéis (560 px) |
+| `H` (em `app.py`) | Altura dos painéis (560 px) |
 
 ---
 
@@ -202,7 +217,9 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 - **Coletores diretos:** os modelos de URL e a leitura das páginas foram testados com páginas simuladas, não contra os portais reais. Portais mudam o layout e alguns bloqueiam IPs de nuvem (ZAP e Viva Real usam Cloudflare). Use *Testar coletores diretos* para ver o que funciona no seu servidor e ajuste os modelos de URL se precisar. Ler páginas de portais pode contrariar os termos de uso deles: use para consulta pessoal.
 - A confirmação de cidade usa URL, título e descrição; anúncios legítimos sem a cidade nesses campos podem ser descartados.
 - Os dados vêm de busca pública: **confirme preço e disponibilidade no anúncio**.
-- No Streamlit Cloud, `usage_log.json` pode ser apagado quando o app reinicia e é compartilhado entre quem usa o app.
+- Sem `DATABASE_URL`, os dados ficam em SQLite local e somem quando o app reinicia no Streamlit Cloud.
+- O app não tem login: carrinho, conversa, histórico e custos são **compartilhados entre todos que abrem o app** (as tabelas já têm a coluna `usuario` para quando houver login).
+- No consórcio contemplado depois de cerca de 1/3 do prazo não existe uma taxa (CET) que represente o custo; o comparativo mostra "—".
 - A busca web nativa da Claude precisa estar habilitada no Console da Anthropic.
 
 ## 9. Solução de problemas

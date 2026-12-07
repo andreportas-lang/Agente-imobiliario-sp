@@ -1,0 +1,65 @@
+{
+ "site": "Chaves na Mão",
+ "finalidade": "comprar",
+ "consulta": {
+  "cidade": "São Paulo",
+  "bairro": "Pinheiros",
+  "tipo": "apartamento",
+  "valor_max": 1500000,
+  "area_m2": 70,
+  "finalidade": "comprar"
+ },
+ "capturado_em": "2026-12-07T01:51:22+00:00",
+ "segundos": 0.1,
+ "erro": "",
+ "onde": "https://www.chavesnamao.com.br/imoveis-a-venda/sp-sao-paulo/pinheiros/",
+ "anuncios": 30,
+ "com_preco": 30,
+ "com_area": 0,
+ "exemplos": [
+  {
+   "url": "https://www.chavesnamao.com.br/imovel/apartamento-a-venda-1-quarto-com-garagem-sp-sao-paulo-pinheiros-45m2-RS850000/id-47213205/",
+   "fonte": "Chaves na Mão",
+   "titulo": "Apartamento Duplex à Venda em Pinheiros - 45 m², sala para 2 ambientes, 1 suíte, 1 banheiro 1 lavabo, 1 vaga, escritório",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 850000,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  },
+  {
+   "url": "https://www.chavesnamao.com.br/imovel/predio-a-venda-sp-sao-paulo-pinheiros-504m2-RS8000000/id-47060297/",
+   "fonte": "Chaves na Mão",
+   "titulo": "Prédio à venda em Pinheiros, São Paulo",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 8000000,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  },
+  {
+   "url": "https://www.chavesnamao.com.br/imovel/apartamento-a-venda-3-quartos-com-garagem-sp-sao-paulo-pinheiros-RS799970/id-47307561/",
+   "fonte": "Chaves na Mão",
+   "titulo": "Apartamento 3 Dorms + Dep. na Fradique Coutinho, 587 - Pinheiros",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 799970,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  }
+ ],
+ "chamadas": [
+  {
+   "url": "https://www.chavesnamao.com.br/imoveis-a-venda/sp-sao-paulo/pinheiros/",
+   "params": null,
+   "status": 200,
+   "final_url": "https://www.chavesnamao.com.br/imoveis-a-venda/sp-sao-paulo/pinheiros/",
+   "content_type": "text/html; charset=utf-8",
+   "arquivo": "chaves-na-mao_comprar_0.html",
+   "bytes": 1269543
+  }
+ ]
+}

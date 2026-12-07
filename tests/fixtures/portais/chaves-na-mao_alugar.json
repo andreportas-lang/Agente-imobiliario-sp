@@ -1,0 +1,65 @@
+{
+ "site": "Chaves na Mão",
+ "finalidade": "alugar",
+ "consulta": {
+  "cidade": "São Paulo",
+  "bairro": "Pinheiros",
+  "tipo": "apartamento",
+  "valor_max": 6000,
+  "area_m2": 60,
+  "finalidade": "alugar"
+ },
+ "capturado_em": "2026-12-07T01:51:22+00:00",
+ "segundos": 0.3,
+ "erro": "",
+ "onde": "https://www.chavesnamao.com.br/imoveis-para-alugar/sp-sao-paulo/pinheiros/",
+ "anuncios": 30,
+ "com_preco": 30,
+ "com_area": 0,
+ "exemplos": [
+  {
+   "url": "https://www.chavesnamao.com.br/imovel/apartamento-para-alugar-1-quarto-sp-sao-paulo-pinheiros-RS3998/id-46291454/",
+   "fonte": "Chaves na Mão",
+   "titulo": "Apartamento com 1 dormitório em andar alto, reformado, mobiliado e decorado para locação a poucos metros da estação Faria Lima",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 3998,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  },
+  {
+   "url": "https://www.chavesnamao.com.br/imovel/kitnet-para-alugar-sp-sao-paulo-pinheiros-24m2-RS4800/id-39859556/",
+   "fonte": "Chaves na Mão",
+   "titulo": "Kitnet / Stúdio para alugar na Avenida Eusébio Matoso, 654, Pinheiros, São Paulo",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 4800,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  },
+  {
+   "url": "https://www.chavesnamao.com.br/imovel/apartamento-para-alugar-2-quartos-com-garagem-sp-sao-paulo-pinheiros-71m2-RS25000/id-44755756/",
+   "fonte": "Chaves na Mão",
+   "titulo": "Apartamento com 2 quartos para alugar na Avenida Pedroso de Morais, 737, Pinheiros, São Paulo por R$ 25.000",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 25000,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  }
+ ],
+ "chamadas": [
+  {
+   "url": "https://www.chavesnamao.com.br/imoveis-para-alugar/sp-sao-paulo/pinheiros/",
+   "params": null,
+   "status": 200,
+   "final_url": "https://www.chavesnamao.com.br/imoveis-para-alugar/sp-sao-paulo/pinheiros/",
+   "content_type": "text/html; charset=utf-8",
+   "arquivo": "chaves-na-mao_alugar_0.html",
+   "bytes": 1235126
+  }
+ ]
+}

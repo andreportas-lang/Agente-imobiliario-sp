@@ -14,26 +14,16 @@ Secrets esperados (Streamlit Community Cloud > Settings > Secrets):
   OPENAI_API_KEY = "sk-..."
   ANTHROPIC_API_KEY = "sk-ant-..."
 """
-import concurrent.futures as cf
-import hashlib
 import html as htmllib
-import unicodedata
-from pathlib import Path
-from urllib.parse import urljoin
-import json
-import random
-import os
 import re
-import time
-from urllib.parse import urlparse
-
-import requests
 import streamlit as st
+import time
 
 import reforma as rf
 
 st.set_page_config(page_title="Agente Imobiliário", page_icon="🏠", layout="wide")
 
+<<<<<<< HEAD
 # ----------------------------------------------------------------------------
 # Configuração
 # ----------------------------------------------------------------------------
@@ -1715,15 +1705,34 @@ def build_graph():
 LABELS = {"extract": "Entendendo o pedido", "collect": "Lendo os portais diretamente", "queries": "Montando buscas", "search": "Buscando nos sites", "native": "Busca nativa da IA (fallback)",
           "rank": "Filtrando candidatos", "enrich": "Lendo anúncios", "select": "Escolhendo as 3 melhores",
           "answer": "Respondendo", "ask": "Verificando dados", "compose": "Finalizando", "fail": "Tratando erro"}
+=======
+from agente import reforma as rf
+from agente.busca.coleta import run_collectors
+from agente.busca.filtros import brl
+from agente.busca.grafo import LABELS, build_graph
+from agente.busca.web import DDG_CFG, ENGINE_KEYS, http_get, test_engines
+from agente.config import APIFY_DEFAULT_INPUT, DEFAULT_MODELS, MODEL_OPTIONS, OTHER, PAGE_COLLECTORS_DEFAULT, PRICES, SITES
+from agente.eficiencia import compute_eff
+from agente.infra import CACHE, cached, hint, secret, secret_info
+from agente.llm import llm, llm_web, parse_json
+from agente.pagamento import BANKS_DEFAULT, CONS_DEFAULT, RATES_DATE_DEFAULT, pay_scenarios
+from agente.persistencia import (backend, cart_key, cart_load, cart_save, messages_add, messages_clear,
+                                 messages_load, search_add, search_list, usage_add_run, usage_load, usage_save)
+from agente.ui.cards import card_html, money_html
+from agente.ui.estilo import CSS
+from agente.ui.formatacao import brl2, secs, tiles, usd
+>>>>>>> 1bdb746a41310f37e5e2784f34a8b7449c47da4c
 
 # ----------------------------------------------------------------------------
 # Interface
 # ----------------------------------------------------------------------------
 H = 560  # altura fixa e igual para conversa e painel direito (ambos com scroll próprio)
 ss = st.session_state
-ss.setdefault("messages", [])
-ss.setdefault("profile", {})
-ss.setdefault("top3", [])
+if "messages" not in ss:  # 1ª execução da sessão: retoma conversa e última busca gravadas no banco
+    ss.messages = messages_load()
+    _last = search_list(limit=1) if ss.messages else []
+    ss.profile = dict(_last[0]["perfil"]) if _last else {}
+    ss.top3 = _last[0]["top3"] if _last else []
 ss.setdefault("last_state", None)
 ss.setdefault("last_eff", None)
 ss.setdefault("cart", cart_load())
@@ -1816,9 +1825,10 @@ with st.sidebar:
                                 "Ligue se algum site bloquear a verificação e você quiser ver esses anúncios mesmo assim.")
     native_fb = st.toggle("Fallback: busca nativa da IA", value=True,
                           help="Usada se o DuckDuckGo falhar ou faltarem opções. ~US$ 0,01 por busca + tokens.")
-    if st.button("🗑️ Nova conversa", use_container_width=True):
-        for k in ("messages", "profile", "top3", "last_state"):
-            ss.pop(k, None)
+    if st.button("🗑️ Nova conversa", use_container_width=True,
+                 help="Apaga a conversa gravada. O carrinho e o histórico de buscas continuam."):
+        messages_clear()
+        ss.messages, ss.profile, ss.top3, ss.last_state = [], {}, [], None
         st.rerun()
     with st.expander("🔎 Diagnóstico de busca"):
         DDG_CFG["backend"] = st.selectbox("Backend do DuckDuckGo", ["auto", "duckduckgo", "bing", "brave", "google", "yahoo", "mojeek"],
@@ -1889,6 +1899,7 @@ def toggle_cart(k, o):
     cart_save(ss.cart)
 
 
+<<<<<<< HEAD
 def pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itbi, desc, seg_f, tarifa, adm_m, tr,
                   seg_c, incluir, inc_cons=0.0, extra_aa=0.0, modo_am="prazo", reforma=0.0, reforma_sem=0):
     """Monta as linhas do comparativo: à vista, financiamento (SAC/Price por banco) e consórcio (por administradora).
@@ -1942,6 +1953,8 @@ def pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itb
     return rows
 
 
+=======
+>>>>>>> 1bdb746a41310f37e5e2784f34a8b7449c47da4c
 def refresh_rates(provider, model):
     """Busca taxas atuais na web (busca nativa da IA, paga por busca) e atualiza as tabelas de referência."""
     import pandas as pd
@@ -1985,9 +1998,7 @@ def refresh_rates(provider, model):
     mini["wall_ms"] = round((time.perf_counter() - t0) * 1000)
     eff = compute_eff(mini, pin, pout)
     eff["kind"] = "taxas"
-    u = usage_load()
-    u["runs"].append(eff)
-    usage_save(u)
+    usage_add_run(eff)
     return eff
 
 
@@ -2017,9 +2028,13 @@ def reforma_ai(item, det):
         res["motivos"].append("as fotos não puderam ser lidas; análise só pelo texto")
     eff = compute_eff(mini, pin, pout)
     eff["kind"] = "reforma"
+<<<<<<< HEAD
     u = usage_load()
     u["runs"].append(eff)
     usage_save(u)
+=======
+    usage_add_run(eff)
+>>>>>>> 1bdb746a41310f37e5e2784f34a8b7449c47da4c
     res["custo_usd"] = eff["cost_usd"]
     return res
 
@@ -2179,8 +2194,10 @@ def pay_dialog(item):
     pool = [r for r in rows if r["Opção"] != "À vista"]
     best = [("Menor custo total", min(rows, key=lambda r: r["Total"]), "Total")]
     if pool:
-        best += [("Menor parcela inicial", min(pool, key=lambda r: r["1ª parcela"]), "1ª parcela"),
-                 ("Menor CET a.a.", min(pool, key=lambda r: r["CET"]), "CET")]
+        best.append(("Menor parcela inicial", min(pool, key=lambda r: r["1ª parcela"]), "1ª parcela"))
+        com_cet = [r for r in pool if r["CET"] is not None]  # consórcio contemplado tarde não tem CET
+        if com_cet:
+            best.append(("Menor CET a.a.", min(com_cet, key=lambda r: r["CET"]), "CET"))
     st.markdown(tiles([(lbl, (f"{r[k]:.1f}<small>%</small>" if k == "CET" else money_html(r[k], None)), e(r["Opção"]))
                        for lbl, r, k in best]), unsafe_allow_html=True)
     show = pd.DataFrame([{
@@ -2203,44 +2220,6 @@ def pay_dialog(item):
                "Confirme as condições com bancos e administradoras.")
 
 
-def test_engines():
-    """Testa cada motor/backend com uma busca simples e mede o tempo. Também testa a conexão com o DuckDuckGo."""
-    import importlib.metadata as md
-    import pandas as pd
-
-    q = "apartamento para alugar pinheiros são paulo"
-    jobs = [(f"DuckDuckGo · {b}", (lambda b=b: ddg(q, 5, (b,)))) for b in ("auto", "duckduckgo", "bing", "brave", "google", "yahoo", "mojeek")]
-    for name, key in ENGINE_KEYS.items():
-        if secret(key):
-            jobs.append((name, (lambda name=name: ENGINES[name](q, 5))))
-
-    def conn():
-        r = requests.get("https://html.duckduckgo.com/html/", params={"q": "teste"}, headers=UA, timeout=8)
-        if r.status_code != 200:
-            raise RuntimeError(f"HTTP {r.status_code} (bloqueio/captcha)")
-        return [1]
-
-    jobs.append(("Conexão com html.duckduckgo.com", conn))
-
-    def run(job):
-        name, fn = job
-        t0 = time.perf_counter()
-        try:
-            res = fn()
-            out = ("✅ ok" if res or name.startswith("Conexão") else "⚠️ respondeu vazio"), len(res or []), ""
-        except Exception as e:
-            out = "❌ falhou", 0, f"{type(e).__name__}: {str(e)[:110]}"
-        return {"Teste": name, "Status": out[0], "Resultados": out[1], "ms": round((time.perf_counter() - t0) * 1000), "Erro": out[2]}
-
-    with cf.ThreadPoolExecutor(max_workers=4) as ex:
-        rows = list(ex.map(run, jobs))
-    try:
-        ver = md.version("ddgs")
-    except Exception:
-        ver = "não instalada (usando duckduckgo_search?)"
-    return pd.DataFrame(rows), ver
-
-
 def remove_selected():
     sel = set(ss.get("cart_rm", []))
     ss.cart = [c for i, c in enumerate(ss.cart) if f"{i + 1}. {c['titulo'][:50]}" not in sel]
@@ -2251,6 +2230,10 @@ def remove_selected():
 def clear_cart():
     ss.cart, ss.cart_rm = [], []
     cart_save([])
+
+
+def reopen_search(b):
+    ss.profile, ss.top3 = dict(b["perfil"]), b["top3"]
 
 
 st.markdown(CSS, unsafe_allow_html=True)
@@ -2290,20 +2273,22 @@ with box:
                 state["wall_ms"] = round((time.perf_counter() - _t0) * 1000)
                 status.update(label="Pronto", state="error" if state["errors"] else "complete", expanded=False)
             st.markdown(state["reply"])
-        ss.messages += [{"role": "user", "content": prompt}, {"role": "assistant", "content": state["reply"]}]
+        _new = [{"role": "user", "content": prompt}, {"role": "assistant", "content": state["reply"]}]
+        ss.messages += _new
+        messages_add(_new)
         ss.profile = {k: v for k, v in state["profile"].items()}
         if state["intent"] == "busca" and not state["missing"]:
             ss.top3 = state["top3"]
+            search_add(prompt, ss.profile, ss.top3)
         ss.last_state = state
         ss.last_eff = compute_eff(state, pin, pout)
-        _u = usage_load()
-        _u["runs"].append(ss.last_eff)
-        usage_save(_u)
+        usage_add_run(ss.last_eff)
         if state.get("ratelimit"):
             ss.setdefault("rate", {})[state["provider"]] = state["ratelimit"]
 
 with right:
-    tab_res, tab_cart, tab_dbg, tab_eff = st.tabs(["🏘️ Resultado", "🛒 Carrinho", "🐞 Debug", "⚡ Eficiência"])
+    tab_res, tab_cart, tab_hist, tab_dbg, tab_eff = st.tabs(["🏘️ Resultado", "🛒 Carrinho", "🕘 Histórico", "🐞 Debug",
+                                                             "⚡ Eficiência"])
 
     with tab_res:
         with st.container(height=H):
@@ -2384,6 +2369,25 @@ with right:
                 b2.button("Limpar carrinho", on_click=clear_cart, use_container_width=True)
                 st.download_button("⬇️ Baixar comparação (CSV)", df.to_csv(index=False).encode("utf-8-sig"),
                                    "carrinho_imoveis.csv", "text/csv", use_container_width=True)
+
+    with tab_hist:
+        with st.container(height=H):
+            hist = search_list(limit=30)
+            st.markdown(f"##### Buscas anteriores · {len(hist)}")
+            st.caption(f"Gravadas em {backend()}. Reabrir mostra de novo as 3 opções na aba Resultado.")
+            if not hist:
+                st.markdown('<div class="empty">As buscas concluídas ficam guardadas aqui.</div>', unsafe_allow_html=True)
+            for b in hist:
+                pf = b["perfil"]
+                quando = time.strftime("%d/%m %H:%M", time.localtime(b["ts"]))
+                resumo = " · ".join(str(x) for x in (pf.get("tipo"), pf.get("bairro"), pf.get("cidade"),
+                                                     pf.get("finalidade")) if x)
+                with st.expander(f"{quando} · {resumo or b['pergunta'][:60]} · {len(b['top3'])} opção(ões)"):
+                    st.caption(b["pergunta"])
+                    for o in b["top3"]:
+                        st.markdown(f"- [{htmllib.escape(o.get('titulo') or o['url'])}]({o['url']}) · "
+                                    f"{brl(o['preco']) if o.get('preco') else 'preço não informado'}")
+                    st.button("Reabrir no Resultado", key=f"reopen_{b['id']}", on_click=reopen_search, args=(b,))
 
     with tab_dbg:
         with st.container(height=H):

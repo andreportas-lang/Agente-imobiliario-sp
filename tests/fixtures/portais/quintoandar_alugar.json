@@ -1,0 +1,65 @@
+{
+ "site": "QuintoAndar",
+ "finalidade": "alugar",
+ "consulta": {
+  "cidade": "São Paulo",
+  "bairro": "Pinheiros",
+  "tipo": "apartamento",
+  "valor_max": 6000,
+  "area_m2": 60,
+  "finalidade": "alugar"
+ },
+ "capturado_em": "2026-12-07T01:51:18+00:00",
+ "segundos": 1.2,
+ "erro": "",
+ "onde": "https://www.quintoandar.com.br/alugar/imovel/pinheiros-sao-paulo-sp-brasil/apartamento",
+ "anuncios": 36,
+ "com_preco": 36,
+ "com_area": 24,
+ "exemplos": [
+  {
+   "url": "https://www.quintoandar.com.br/imovel/894889896/alugar/apartamento-1-quarto-pinheiros-sao-paulo",
+   "fonte": "QuintoAndar",
+   "titulo": "Apartamento com 1 quarto, 24m² em Pinheiros, São Paulo",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 1999,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  },
+  {
+   "url": "https://www.quintoandar.com.br/imovel/894280164/alugar/apartamento-1-quarto-pinheiros-sao-paulo",
+   "fonte": "QuintoAndar",
+   "titulo": "Apartamento com 1 quarto, 25m² em Pinheiros, São Paulo",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 2200,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  },
+  {
+   "url": "https://www.quintoandar.com.br/imovel/895800426/alugar/apartamento-2-quartos-pinheiros-sao-paulo",
+   "fonte": "QuintoAndar",
+   "titulo": "Apartamento com 2 quartos, 58m² em Pinheiros, São Paulo",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 2200,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  }
+ ],
+ "chamadas": [
+  {
+   "url": "https://www.quintoandar.com.br/alugar/imovel/pinheiros-sao-paulo-sp-brasil/apartamento",
+   "params": null,
+   "status": 200,
+   "final_url": "https://www.quintoandar.com.br/alugar/imovel/pinheiros-sao-paulo-sp-brasil/apartamento",
+   "content_type": "text/html; charset=utf-8",
+   "arquivo": "quintoandar_alugar_0.html",
+   "bytes": 941614
+  }
+ ]
+}
