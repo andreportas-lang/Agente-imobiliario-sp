@@ -1,0 +1,122 @@
+{
+ "site": "ZAP Imóveis",
+ "finalidade": "comprar",
+ "consulta": {
+  "cidade": "São Paulo",
+  "bairro": "Pinheiros",
+  "tipo": "apartamento",
+  "valor_max": 1500000,
+  "area_m2": 70,
+  "finalidade": "comprar"
+ },
+ "capturado_em": "2026-12-07T01:51:25+00:00",
+ "segundos": 1.0,
+ "erro": "",
+ "onde": "https://glue-api.zapimoveis.com.br/v2/listings?addressCity=São Paulo&addressNeighborhood=Pinheiros [filtrado, 63 anúncios]",
+ "anuncios": 63,
+ "com_preco": 63,
+ "com_area": 63,
+ "exemplos": [
+  {
+   "url": "https://www.zapimoveis.com.br/imovel/venda-casa-2-quartos-com-area-de-servico-pinheiros-zona-oeste-sao-paulo-sp-171m2-id-2923280115/",
+   "fonte": "ZAP Imóveis",
+   "titulo": "Casa 171 m² em Pinheiros",
+   "trecho": "casa Casa 171 m² em Pinheiros. Pinheiros, São Paulo. 2 quartos",
+   "preco": 1580000,
+   "area": 171,
+   "quartos": 2,
+   "cidade_item": "São Paulo",
+   "bairro_item": "Pinheiros"
+  },
+  {
+   "url": "https://www.zapimoveis.com.br/imovel/venda-casa-2-quartos-pinheiros-zona-oeste-sao-paulo-sp-171m2-id-2903840797/",
+   "fonte": "ZAP Imóveis",
+   "titulo": "Commercial_property 171 m² em Pinheiros",
+   "trecho": "commercial_property Commercial_property 171 m² em Pinheiros. Pinheiros, São Paulo. 2 quartos",
+   "preco": 1550000,
+   "area": 171,
+   "quartos": 2,
+   "cidade_item": "São Paulo",
+   "bairro_item": "Pinheiros"
+  },
+  {
+   "url": "https://www.zapimoveis.com.br/imovel/venda-apartamento-2-quartos-com-armario-embutido-pinheiros-zona-oeste-sao-paulo-sp-98m2-id-2746220933/",
+   "fonte": "ZAP Imóveis",
+   "titulo": "Apartamento 98 m² em Pinheiros",
+   "trecho": "apartamento Apartamento 98 m² em Pinheiros. Pinheiros, São Paulo. 2 quartos",
+   "preco": 1100000,
+   "area": 98,
+   "quartos": 2,
+   "cidade_item": "São Paulo",
+   "bairro_item": "Pinheiros"
+  }
+ ],
+ "chamadas": [
+  {
+   "url": "https://glue-api.zapimoveis.com.br/v2/listings",
+   "params": {
+    "business": "SALE",
+    "listingType": "USED",
+    "categoryPage": "RESULT",
+    "size": 24,
+    "addressCountry": "Brasil",
+    "addressState": "São Paulo",
+    "addressCity": "São Paulo",
+    "addressNeighborhood": "Pinheiros",
+    "priceMax": 1650000,
+    "usableAreasMin": 60,
+    "unitTypes": "APARTMENT",
+    "from": 0
+   },
+   "status": 200,
+   "final_url": "https://glue-api.zapimoveis.com.br/v2/listings?business=SALE&listingType=USED&categoryPage=RESULT&size=24&addressCountry=Brasil&addressState=S%C3%A3o+Paulo&addressCity=S%C3%A3o+Paulo&addressNeighborhood=Pinheiros&priceMax=1650000&usableAreasMin=60&unitTypes=APARTMENT&from=0",
+   "content_type": "application/json; charset=utf-8",
+   "arquivo": "zap-imoveis_comprar_0.json",
+   "bytes": 337832
+  },
+  {
+   "url": "https://glue-api.zapimoveis.com.br/v2/listings",
+   "params": {
+    "business": "SALE",
+    "listingType": "USED",
+    "categoryPage": "RESULT",
+    "size": 24,
+    "addressCountry": "Brasil",
+    "addressState": "São Paulo",
+    "addressCity": "São Paulo",
+    "addressNeighborhood": "Pinheiros",
+    "priceMax": 1650000,
+    "usableAreasMin": 60,
+    "unitTypes": "APARTMENT",
+    "from": 21
+   },
+   "status": 200,
+   "final_url": "https://glue-api.zapimoveis.com.br/v2/listings?business=SALE&listingType=USED&categoryPage=RESULT&size=24&addressCountry=Brasil&addressState=S%C3%A3o+Paulo&addressCity=S%C3%A3o+Paulo&addressNeighborhood=Pinheiros&priceMax=1650000&usableAreasMin=60&unitTypes=APARTMENT&from=21",
+   "content_type": "application/json; charset=utf-8",
+   "arquivo": "zap-imoveis_comprar_1.json",
+   "bytes": 355676
+  },
+  {
+   "url": "https://glue-api.zapimoveis.com.br/v2/listings",
+   "params": {
+    "business": "SALE",
+    "listingType": "USED",
+    "categoryPage": "RESULT",
+    "size": 24,
+    "addressCountry": "Brasil",
+    "addressState": "São Paulo",
+    "addressCity": "São Paulo",
+    "addressNeighborhood": "Pinheiros",
+    "priceMax": 1650000,
+    "usableAreasMin": 60,
+    "unitTypes": "APARTMENT",
+    "from": 42
+   },
+   "status": 200,
+   "final_url": "https://glue-api.zapimoveis.com.br/v2/listings?business=SALE&listingType=USED&categoryPage=RESULT&size=24&addressCountry=Brasil&addressState=S%C3%A3o+Paulo&addressCity=S%C3%A3o+Paulo&addressNeighborhood=Pinheiros&priceMax=1650000&usableAreasMin=60&unitTypes=APARTMENT&from=42",
+   "content_type": "application/json; charset=utf-8",
+   "arquivo": "zap-imoveis_comprar_2.json",
+   "bytes": 344462
+  }
+ ]
+}

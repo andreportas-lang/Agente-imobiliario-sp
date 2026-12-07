@@ -36,7 +36,12 @@ class Gravador:
         return r
 
     def http_get(self, url):
-        return self._guarda(url, None, self._http_get(url))
+        creq.get = self._cget  # http_get chama curl_cffi por dentro: não gravar a mesma resposta duas vezes
+        try:
+            r = self._http_get(url)
+        finally:
+            creq.get = self.cget
+        return self._guarda(url, None, r)
 
     def cget(self, url, params=None, **kw):
         return self._guarda(url, params, self._cget(url, params=params, **kw))

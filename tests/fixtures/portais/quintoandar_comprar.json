@@ -1,0 +1,65 @@
+{
+ "site": "QuintoAndar",
+ "finalidade": "comprar",
+ "consulta": {
+  "cidade": "São Paulo",
+  "bairro": "Pinheiros",
+  "tipo": "apartamento",
+  "valor_max": 1500000,
+  "area_m2": 70,
+  "finalidade": "comprar"
+ },
+ "capturado_em": "2026-12-07T01:51:20+00:00",
+ "segundos": 1.6,
+ "erro": "",
+ "onde": "https://www.quintoandar.com.br/comprar/imovel/pinheiros-sao-paulo-sp-brasil/apartamento",
+ "anuncios": 36,
+ "com_preco": 36,
+ "com_area": 24,
+ "exemplos": [
+  {
+   "url": "https://www.quintoandar.com.br/imovel/895641852/comprar/apartamento-1-quarto-pinheiros-sao-paulo",
+   "fonte": "QuintoAndar",
+   "titulo": "Apartamento com 1 dorms, 30m²",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 545000,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  },
+  {
+   "url": "https://www.quintoandar.com.br/imovel/895089182/comprar/apartamento-1-quarto-pinheiros-sao-paulo",
+   "fonte": "QuintoAndar",
+   "titulo": "Apartamento com 1 dorms, 26m²",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 515000,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  },
+  {
+   "url": "https://www.quintoandar.com.br/imovel/895842366/comprar/apartamento-1-quarto-pinheiros-sao-paulo",
+   "fonte": "QuintoAndar",
+   "titulo": "Apartamento com 1 dorms, 27m²",
+   "trecho": " Imóvel. , .  quartos",
+   "preco": 383636,
+   "area": null,
+   "quartos": null,
+   "cidade_item": "",
+   "bairro_item": ""
+  }
+ ],
+ "chamadas": [
+  {
+   "url": "https://www.quintoandar.com.br/comprar/imovel/pinheiros-sao-paulo-sp-brasil/apartamento",
+   "params": null,
+   "status": 200,
+   "final_url": "https://www.quintoandar.com.br/comprar/imovel/pinheiros-sao-paulo-sp-brasil/apartamento",
+   "content_type": "text/html; charset=utf-8",
+   "arquivo": "quintoandar_comprar_0.html",
+   "bytes": 994461
+  }
+ ]
+}

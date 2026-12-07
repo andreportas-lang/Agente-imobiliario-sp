@@ -1,0 +1,122 @@
+{
+ "site": "Viva Real",
+ "finalidade": "alugar",
+ "consulta": {
+  "cidade": "São Paulo",
+  "bairro": "Pinheiros",
+  "tipo": "apartamento",
+  "valor_max": 6000,
+  "area_m2": 60,
+  "finalidade": "alugar"
+ },
+ "capturado_em": "2026-12-07T01:51:22+00:00",
+ "segundos": 0.4,
+ "erro": "",
+ "onde": "https://glue-api.vivareal.com/v2/listings?addressCity=São Paulo&addressNeighborhood=Pinheiros [filtrado, 63 anúncios]",
+ "anuncios": 63,
+ "com_preco": 63,
+ "com_area": 63,
+ "exemplos": [
+  {
+   "url": "https://www.vivareal.com.br/imovel/apartamento-2-quartos-pinheiros-zona-oeste-sao-paulo-com-garagem-75m2-aluguel-RS6000-id-2925336103/",
+   "fonte": "Viva Real",
+   "titulo": "Apartamento 75 m² em Pinheiros",
+   "trecho": "apartamento Apartamento 75 m² em Pinheiros. Pinheiros, São Paulo. 2 quartos",
+   "preco": 6000,
+   "area": 75,
+   "quartos": 2,
+   "cidade_item": "São Paulo",
+   "bairro_item": "Pinheiros"
+  },
+  {
+   "url": "https://www.vivareal.com.br/imovel/apartamento-2-quartos-pinheiros-zona-oeste-sao-paulo-73m2-aluguel-RS5500-id-2925634224/",
+   "fonte": "Viva Real",
+   "titulo": "Apartamento 73 m² em Pinheiros",
+   "trecho": "apartamento Apartamento 73 m² em Pinheiros. Pinheiros, São Paulo. 2 quartos",
+   "preco": 5500,
+   "area": 73,
+   "quartos": 2,
+   "cidade_item": "São Paulo",
+   "bairro_item": "Pinheiros"
+  },
+  {
+   "url": "https://www.vivareal.com.br/imovel/apartamento-1-quartos-pinheiros-zona-oeste-sao-paulo-com-garagem-65m2-aluguel-RS5700-id-2917507499/",
+   "fonte": "Viva Real",
+   "titulo": "Apartamento 65 m² em Pinheiros",
+   "trecho": "apartamento Apartamento 65 m² em Pinheiros. Pinheiros, São Paulo. 1 quartos",
+   "preco": 5700,
+   "area": 65,
+   "quartos": 1,
+   "cidade_item": "São Paulo",
+   "bairro_item": "Pinheiros"
+  }
+ ],
+ "chamadas": [
+  {
+   "url": "https://glue-api.vivareal.com/v2/listings",
+   "params": {
+    "business": "RENTAL",
+    "listingType": "USED",
+    "categoryPage": "RESULT",
+    "size": 24,
+    "addressCountry": "Brasil",
+    "addressState": "São Paulo",
+    "addressCity": "São Paulo",
+    "addressNeighborhood": "Pinheiros",
+    "priceMax": 6600,
+    "usableAreasMin": 50,
+    "unitTypes": "APARTMENT",
+    "from": 0
+   },
+   "status": 200,
+   "final_url": "https://glue-api.vivareal.com/v2/listings?business=RENTAL&listingType=USED&categoryPage=RESULT&size=24&addressCountry=Brasil&addressState=S%C3%A3o+Paulo&addressCity=S%C3%A3o+Paulo&addressNeighborhood=Pinheiros&priceMax=6600&usableAreasMin=50&unitTypes=APARTMENT&from=0",
+   "content_type": "application/json; charset=utf-8",
+   "arquivo": "viva-real_alugar_0.json",
+   "bytes": 432510
+  },
+  {
+   "url": "https://glue-api.vivareal.com/v2/listings",
+   "params": {
+    "business": "RENTAL",
+    "listingType": "USED",
+    "categoryPage": "RESULT",
+    "size": 24,
+    "addressCountry": "Brasil",
+    "addressState": "São Paulo",
+    "addressCity": "São Paulo",
+    "addressNeighborhood": "Pinheiros",
+    "priceMax": 6600,
+    "usableAreasMin": 50,
+    "unitTypes": "APARTMENT",
+    "from": 21
+   },
+   "status": 200,
+   "final_url": "https://glue-api.vivareal.com/v2/listings?business=RENTAL&listingType=USED&categoryPage=RESULT&size=24&addressCountry=Brasil&addressState=S%C3%A3o+Paulo&addressCity=S%C3%A3o+Paulo&addressNeighborhood=Pinheiros&priceMax=6600&usableAreasMin=50&unitTypes=APARTMENT&from=21",
+   "content_type": "application/json; charset=utf-8",
+   "arquivo": "viva-real_alugar_1.json",
+   "bytes": 322836
+  },
+  {
+   "url": "https://glue-api.vivareal.com/v2/listings",
+   "params": {
+    "business": "RENTAL",
+    "listingType": "USED",
+    "categoryPage": "RESULT",
+    "size": 24,
+    "addressCountry": "Brasil",
+    "addressState": "São Paulo",
+    "addressCity": "São Paulo",
+    "addressNeighborhood": "Pinheiros",
+    "priceMax": 6600,
+    "usableAreasMin": 50,
+    "unitTypes": "APARTMENT",
+    "from": 42
+   },
+   "status": 200,
+   "final_url": "https://glue-api.vivareal.com/v2/listings?business=RENTAL&listingType=USED&categoryPage=RESULT&size=24&addressCountry=Brasil&addressState=S%C3%A3o+Paulo&addressCity=S%C3%A3o+Paulo&addressNeighborhood=Pinheiros&priceMax=6600&usableAreasMin=50&unitTypes=APARTMENT&from=42",
+   "content_type": "application/json; charset=utf-8",
+   "arquivo": "viva-real_alugar_2.json",
+   "bytes": 347528
+  }
+ ]
+}
