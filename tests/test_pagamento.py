@@ -182,3 +182,17 @@ def test_cenarios_reforma_com_pacote_do_modulo():
     medio = next(p for p in rf.packages(70, "Médio") if p["chave"] == "medio")
     rows = pay_scenarios(500_000, 100_000, **{**KW, "reforma": medio["total"], "reforma_sem": medio["semanas"]})
     assert rows[0]["Total"] == pytest.approx(475_000 + 500_000 * KW["itbi"] / 100 * KW["incluir"] + medio["total"])
+
+
+def test_reforma_na_carta_do_consorcio():
+    base = pay_scenarios(500_000, 100_000, **KW)
+    ref = pay_scenarios(500_000, 100_000, **{**KW, "reforma": 80_000, "reforma_sem": 10})
+    car = pay_scenarios(500_000, 100_000, **{**KW, "reforma": 80_000, "reforma_sem": 10, "reforma_consorcio": True})
+    for b, r, c in zip(base, ref, car):
+        if b["Opção"].startswith("Consórcio"):
+            assert c["1ª parcela"] > b["1ª parcela"]            # a carta é maior
+            assert c["Total"] > b["Total"] + 80_000             # reforma paga taxa de adm. e fundo de reserva
+            assert c["Total"] < r["Total"] + 80_000 * 0.5       # mas não é somada de novo como dinheiro próprio
+            assert "carta + reforma" in c["Detalhe"] and c["Alerta"] == b["Alerta"]
+        else:  # à vista e financiamento não mudam
+            assert c["Total"] == pytest.approx(r["Total"])

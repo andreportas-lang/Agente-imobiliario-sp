@@ -96,12 +96,15 @@ def cons_calc(carta, n, adm_pct, fr_pct, seg_pct_m, mes_cont):
 
 
 def pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itbi, desc, seg_f, tarifa, adm_m, tr,
-                  seg_c, incluir, inc_cons=0.0, extra_aa=0.0, modo_am="prazo", reforma=0.0, reforma_sem=0):
+                  seg_c, incluir, inc_cons=0.0, extra_aa=0.0, modo_am="prazo", reforma=0.0, reforma_sem=0, reforma_consorcio=False):
     """Monta as linhas do comparativo: à vista, financiamento (SAC/Price por banco) e consórcio (por administradora).
-    reforma: custo da obra, pago com recursos próprios logo após a compra (entra no total de todas as opções)."""
+    reforma: custo da obra, pago com recursos próprios logo após a compra (entra no total de todas as opções).
+    reforma_consorcio: soma a reforma à carta de crédito do consórcio (paga em parcelas, com taxa de administração e
+    fundo de reserva, em vez de à vista). Financiamento e à vista continuam pagando a obra com recursos próprios."""
     import pandas as pd
 
-    custos = (preco * itbi / 100 if incluir else 0.0) + reforma
+    aquisicao = preco * itbi / 100 if incluir else 0.0
+    custos = aquisicao + reforma
     preco_vista = preco * (1 - desc / 100)
     rows = [{"Opção": "À vista", "Detalhe": f"desconto de {desc:g}%" if desc else "pagamento integral",
              "Entrada": preco_vista, "1ª parcela": None, "Última": None, "Total": preco_vista + custos, "CET": None,
@@ -125,7 +128,8 @@ def pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itb
                              "Renda mín.": r["primeira"] / 0.30, "Posse": "Imediata",
                              "Prazo": f"{r['meses'] / 12:.1f} anos".replace(".", ","), "Economia": econ,
                              "Alerta": f"Entrada ajustada ao mínimo ({brl(ent_min)})" if entrada < ent_min else ""})
-    carta = preco - entrada
+    no_cons = reforma if reforma_consorcio else 0.0  # parte da obra financiada pela carta
+    carta = preco - entrada + no_cons
     if carta > 0:
         for _, c in cons.dropna(subset=["Administradora", "Taxa adm. (%)"]).iterrows():
             pm, fr = c.get("Prazo máx. (meses)"), c.get("Fundo reserva (%)")
@@ -134,15 +138,17 @@ def pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itb
             if r:
                 rows.append({"Opção": f"Consórcio {c['Administradora']}", "Detalhe": f"adm. {c['Taxa adm. (%)']:g}% · {n} meses",
                              "Entrada": entrada, "1ª parcela": r["parcela"], "Última": r["parcela"],
-                             "Total": entrada + r["total"] + custos,
+                             "Total": entrada + r["total"] + custos - no_cons,
                              "CET": None if r["cet"] is None else ((1 + r["cet"] / 100) * (1 + inc_cons / 100) - 1) * 100, "Renda mín.": r["parcela"] / 0.30,
                              "Posse": f"~mês {r['mes']} (não garantido)", "Prazo": f"{n / 12:.1f} anos".replace(".", ","),
-                             "Economia": None, "Alerta": ""})
+                             "Economia": None, "Alerta": "", "obra_na_carta": bool(no_cons)})
+                if no_cons:
+                    rows[-1]["Detalhe"] += f" · carta + reforma {brl(no_cons)}"
     if reforma_sem:  # a obra atrasa a mudança
         for r in rows:
             r["Posse"] += f" + obra ~{reforma_sem} sem."
     if reforma > 0:
         for r in rows[1:]:
-            if not r["Alerta"]:
+            if not r["Alerta"] and not r.get("obra_na_carta"):
                 r["Alerta"] = f"Reforma ({brl(reforma)}) exige caixa além da entrada"
     return rows

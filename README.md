@@ -183,6 +183,8 @@ A seção **🔨 Reforma** estima o estado do imóvel e o custo de deixá-lo pro
 - **Pacotes** com R$/m² (referência e faixa), total e prazo: leve (R$ 250–650/m², pintura e reparos), médio (R$ 700–1.600/m², pisos, banheiro e cozinha parciais) e completo (R$ 1.500–3.800/m², elétrica e hidráulica novas). Ajuste por padrão de acabamento (econômico ×0,8, médio ×1, alto ×1,5). O pacote sugerido segue o estado.
 - O pacote escolhido entra no **total pago** de todas as opções como pagamento à vista com recursos próprios, e o prazo da obra aparece na coluna Posse.
 
+- **Somar à carta do consórcio** (opcional): a carta sobe pelo valor da obra e a reforma passa a pagar taxa de administração, fundo de reserva e seguro. A obra só começa depois da contemplação, que não é garantida. À vista e financiamento seguem pagando a reforma com dinheiro próprio.
+
 Suposições: custos de São Paulo capital em 2026, mão de obra + material, sem projeto nem móveis planejados (guias Lar Pontual, out/2026, e meutudo, jan/2026); prazos com uma equipe. Ajuste as tabelas `PACOTES` e `PADRAO` em `agente/reforma.py`.
 
 ### Sobre o saldo
