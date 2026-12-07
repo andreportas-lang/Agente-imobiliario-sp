@@ -26,8 +26,10 @@ def rl_parse(provider, hdr):
     return {k: h[v] for k, v in keys.items() if h.get(v) is not None}
 
 
-def llm(state, node, system, user, max_tokens=600, as_json=False):
+def llm(state, node, system, user, max_tokens=600, as_json=False, images=None):
+    """images: URLs de fotos enviadas junto com o texto (precisa de modelo com visão)."""
     provider, model = state["provider"], state["model"]
+    images = images or []
     t0 = time.perf_counter()
     if provider == "OpenAI":
         key = secret("OPENAI_API_KEY")
@@ -39,7 +41,9 @@ def llm(state, node, system, user, max_tokens=600, as_json=False):
         r, hdr = call_raw(OpenAI(api_key=key).chat.completions,
             model=model,
             max_completion_tokens=max_tokens,
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            messages=[{"role": "system", "content": system},
+                      {"role": "user", "content": [{"type": "text", "text": user}] +
+                       [{"type": "image_url", "image_url": {"url": u}} for u in images] if images else user}],
             **kw,
         )
         text = r.choices[0].message.content or ""
@@ -55,7 +59,8 @@ def llm(state, node, system, user, max_tokens=600, as_json=False):
             model=model,
             max_tokens=max_tokens,
             system=system,
-            messages=[{"role": "user", "content": user}],
+            messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "url", "url": u}} for u in images] +
+                       [{"type": "text", "text": user}] if images else user}],
         )
         text = "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
         stop = f"{r.stop_reason} | blocos={[getattr(b, 'type', '?') for b in r.content]}"

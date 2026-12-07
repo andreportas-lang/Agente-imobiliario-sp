@@ -96,11 +96,12 @@ def cons_calc(carta, n, adm_pct, fr_pct, seg_pct_m, mes_cont):
 
 
 def pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itbi, desc, seg_f, tarifa, adm_m, tr,
-                  seg_c, incluir, inc_cons=0.0, extra_aa=0.0, modo_am="prazo"):
-    """Monta as linhas do comparativo: à vista, financiamento (SAC/Price por banco) e consórcio (por administradora)."""
+                  seg_c, incluir, inc_cons=0.0, extra_aa=0.0, modo_am="prazo", reforma=0.0, reforma_sem=0):
+    """Monta as linhas do comparativo: à vista, financiamento (SAC/Price por banco) e consórcio (por administradora).
+    reforma: custo da obra, pago com recursos próprios logo após a compra (entra no total de todas as opções)."""
     import pandas as pd
 
-    custos = preco * itbi / 100 if incluir else 0.0
+    custos = (preco * itbi / 100 if incluir else 0.0) + reforma
     preco_vista = preco * (1 - desc / 100)
     rows = [{"Opção": "À vista", "Detalhe": f"desconto de {desc:g}%" if desc else "pagamento integral",
              "Entrada": preco_vista, "1ª parcela": None, "Última": None, "Total": preco_vista + custos, "CET": None,
@@ -137,4 +138,11 @@ def pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itb
                              "CET": None if r["cet"] is None else ((1 + r["cet"] / 100) * (1 + inc_cons / 100) - 1) * 100, "Renda mín.": r["parcela"] / 0.30,
                              "Posse": f"~mês {r['mes']} (não garantido)", "Prazo": f"{n / 12:.1f} anos".replace(".", ","),
                              "Economia": None, "Alerta": ""})
+    if reforma_sem:  # a obra atrasa a mudança
+        for r in rows:
+            r["Posse"] += f" + obra ~{reforma_sem} sem."
+    if reforma > 0:
+        for r in rows[1:]:
+            if not r["Alerta"]:
+                r["Alerta"] = f"Reforma ({brl(reforma)}) exige caixa além da entrada"
     return rows

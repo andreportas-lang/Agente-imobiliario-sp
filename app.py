@@ -21,14 +21,15 @@ import time
 
 st.set_page_config(page_title="Agente Imobiliário", page_icon="🏠", layout="wide")
 
+from agente import reforma as rf
 from agente.busca.coleta import run_collectors
 from agente.busca.filtros import brl
 from agente.busca.grafo import LABELS, build_graph
-from agente.busca.web import DDG_CFG, ENGINE_KEYS, test_engines
+from agente.busca.web import DDG_CFG, ENGINE_KEYS, http_get, test_engines
 from agente.config import APIFY_DEFAULT_INPUT, DEFAULT_MODELS, MODEL_OPTIONS, OTHER, PAGE_COLLECTORS_DEFAULT, PRICES, SITES
 from agente.eficiencia import compute_eff
-from agente.infra import CACHE, hint, secret, secret_info
-from agente.llm import llm_web, parse_json
+from agente.infra import CACHE, cached, hint, secret, secret_info
+from agente.llm import llm, llm_web, parse_json
 from agente.pagamento import BANKS_DEFAULT, CONS_DEFAULT, RATES_DATE_DEFAULT, pay_scenarios
 from agente.persistencia import (backend, cart_key, cart_load, cart_save, messages_add, messages_clear,
                                  messages_load, search_add, search_list, usage_add_run, usage_load, usage_save)
@@ -203,7 +204,7 @@ def toggle_cart(k, o):
         if all(c["url"] != o["url"] for c in ss.cart):
             pf = ss.profile
             item = {f: o.get(f) for f in ("titulo", "fonte", "preco", "area_m2", "quartos", "aderencia", "motivo", "url",
-                                          "tipo_detectado", "tipo_flag", "verificado", "preco_origem", "preco_busca")}
+                                          "tipo_detectado", "tipo_flag", "verificado", "preco_origem", "preco_busca", "trecho")}
             item.update({"finalidade": pf.get("finalidade"), "salvo_em": time.strftime("%d/%m %H:%M"),
                          "busca": f"{pf.get('bairro', '')}/{pf.get('cidade', '')} · {pf.get('finalidade', '')}"})
             ss.cart.append(item)
@@ -257,6 +258,102 @@ def refresh_rates(provider, model):
     eff["kind"] = "taxas"
     usage_add_run(eff)
     return eff
+
+
+def reforma_details(url):
+    """Abre o anúncio e extrai descrição, fotos e idade (cache de 1 h)."""
+    r = http_get(url)
+    if r.status_code >= 400:
+        raise RuntimeError(f"o site respondeu {r.status_code}")
+    return rf.extract_details(r.text[:900_000])
+
+
+def reforma_ai(item, det):
+    """Classifica o estado com a IA (descrição + até 4 fotos). Se as fotos falharem, tenta só com o texto."""
+    mini = {"provider": provider, "model": (model.strip() or DEFAULT_MODELS[provider]), "llm_log": [], "ratelimit": {},
+            "trace": [], "search_log": [], "top3": []}
+    fotos = det.get("fotos", [])[:4]
+    system, user = rf.llm_prompt(item.get("titulo"), f"{item.get('trecho') or ''} {det.get('descricao', '')}",
+                                 item.get("area_m2") or item.get("area"), det.get("idade"), len(fotos))
+    try:
+        res = rf.parse_llm(llm(mini, "reforma", system, user, max_tokens=700, images=fotos))
+    except Exception:
+        if not fotos:
+            raise
+        system, user = rf.llm_prompt(item.get("titulo"), f"{item.get('trecho') or ''} {det.get('descricao', '')}",
+                                     item.get("area_m2") or item.get("area"), det.get("idade"), 0)
+        res = rf.parse_llm(llm(mini, "reforma", system, user, max_tokens=700))
+        res["motivos"].append("as fotos não puderam ser lidas; análise só pelo texto")
+    eff = compute_eff(mini, pin, pout)
+    eff["kind"] = "reforma"
+    usage_add_run(eff)
+    res["custo_usd"] = eff["cost_usd"]
+    return res
+
+
+def reforma_ui(item, kx):
+    """Seção de reforma do diálogo de pagamento. Devolve (custo escolhido em R$, prazo em semanas)."""
+    import pandas as pd
+
+    e = htmllib.escape
+    with st.expander("🔨 Reforma: estado do imóvel e custo", expanded=True):
+        det = ss.get(f"{kx}_ref_det") or {}
+        b1, b2 = st.columns(2)
+        if b1.button("🔎 Ler descrição e fotos do anúncio", key=f"{kx}_ref_ler", use_container_width=True):
+            try:
+                with st.spinner("Abrindo o anúncio..."):
+                    det, _ = cached("reforma:" + item["url"], lambda: reforma_details(item["url"]))
+                ss[f"{kx}_ref_det"] = det
+            except Exception as ex:
+                st.warning(f"Não consegui abrir o anúncio ({type(ex).__name__}: {str(ex)[:120]}). Sigo com o texto da busca.")
+        if b2.button("🤖 Classificar com IA (texto + fotos)", key=f"{kx}_ref_ia", use_container_width=True,
+                     help="Usa o provedor escolhido na barra lateral. Fotos exigem modelo com visão e custam mais tokens."):
+            try:
+                with st.spinner("Analisando o estado do imóvel..."):
+                    if not det:
+                        try:
+                            det, _ = cached("reforma:" + item["url"], lambda: reforma_details(item["url"]))
+                            ss[f"{kx}_ref_det"] = det
+                        except Exception:
+                            det = {}
+                    ss[f"{kx}_ref_ai"] = reforma_ai(item, det)
+            except Exception as ex:
+                st.error(f"A IA não classificou: {type(ex).__name__}: {str(ex)[:200]}{hint(ex)}")
+        texto = f"{item.get('titulo', '')} {item.get('motivo') or ''} {item.get('trecho') or ''} {det.get('descricao', '')} {det.get('texto', '')[:1500]}"
+        idade_txt = det.get("idade") if det.get("idade") is not None else rf.find_age(texto)
+        c1, c2, c3 = st.columns(3)
+        area = c1.number_input("Área (m²)", 0.0, 5000.0, float(item.get("area_m2") or item.get("area") or 0), 5.0, format="%.0f", key=f"{kx}_ref_area")
+        idade = c2.number_input("Idade do prédio (anos)", 0, 120, int(idade_txt or 0), 1, key=f"{kx}_ref_idade_{idade_txt}",
+                                help="Lida do anúncio quando aparece; 0 = não sei.")
+        padrao = c3.selectbox("Padrão de acabamento", list(rf.PADRAO), index=1, key=f"{kx}_ref_padrao")
+        cls = ss.get(f"{kx}_ref_ai") or rf.classify_heuristic(texto, idade or None)
+        if det:
+            st.caption(f"Anúncio lido: {len(det.get('fotos', []))} foto(s), descrição com {len(det.get('descricao', ''))} caracteres.")
+        st.markdown(tiles([("Estado estimado", e(cls["estado"]), e(cls["resumo"])),
+                           ("Confiança", e(cls["confianca"]), e(cls["fonte"]))]), unsafe_allow_html=True)
+        if cls.get("motivos"):
+            st.caption("Por quê: " + "; ".join(cls["motivos"]))
+        if cls.get("itens"):
+            st.caption("Provável troca: " + ", ".join(cls["itens"]))
+        if area <= 0:
+            st.info("Informe a área para calcular o custo da reforma.")
+            return 0.0, 0
+        pk = rf.packages(area, padrao, 1.0, cls["nivel"])
+        st.dataframe(pd.DataFrame([{
+            "Pacote": p["pacote"] + (" ⭐ sugerido" if p["recomendado"] else ""), "R$/m²": brl(p["m2"]),
+            "Faixa R$/m²": f"{brl(p['m2_min'])} a {brl(p['m2_max'])}", "Total estimado": brl(p["total"]),
+            "Faixa total": f"{brl(p['total_min'])} a {brl(p['total_max'])}", "Prazo": f"~{p['semanas']} semanas",
+            "O que inclui": p["escopo"]} for p in pk]), hide_index=True, use_container_width=True)
+        opts = ["Nenhuma"] + [p["pacote"] for p in pk]
+        rec = next((i + 1 for i, p in enumerate(pk) if p["recomendado"]), 0)
+        esc = st.radio("Incluir no comparativo de pagamento", opts, index=rec, horizontal=True, key=f"{kx}_ref_esc_{rec}")
+        st.caption("Custos de referência para São Paulo capital em 2026 (mão de obra + material, sem projeto nem móveis "
+                   "planejados), de guias de reforma (Lar Pontual, out/2026; meutudo, jan/2026). Peça orçamentos: a "
+                   "faixa real varia muito. A reforma entra como pagamento à vista, com recursos próprios, logo após a compra.")
+        if esc == "Nenhuma":
+            return 0.0, 0
+        p = next(p for p in pk if p["pacote"] == esc)
+        return p["total"], p["semanas"]
 
 
 @st.dialog("💳 Avaliação de pagamento", width="large")
@@ -337,8 +434,10 @@ def pay_dialog(item):
                    "Caixa e Banco do Brasil podem ter reajustado depois. Consórcio: médias divulgadas pelo Serasa. "
                    "As taxas reais dependem do seu perfil, da renda e da entrada.")
 
+    ref_custo, ref_sem = reforma_ui(item, kx)
     rows = pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itbi, desc, seg_f, tarifa, adm_m, tr,
-                         seg_c, incluir, inc_cons, extra_aa, "prazo" if modo_am == "Reduzir prazo" else "parcela")
+                         seg_c, incluir, inc_cons, extra_aa, "prazo" if modo_am == "Reduzir prazo" else "parcela",
+                         ref_custo, ref_sem)
     if entrada >= preco:
         st.success("Sua entrada cobre o valor do imóvel: dá para comprar à vista.")
 
@@ -366,7 +465,7 @@ def pay_dialog(item):
     st.dataframe(show, hide_index=True, use_container_width=True)
     st.bar_chart(pd.DataFrame({"Total pago (R$)": [r["Total"] for r in sorted(rows, key=lambda r: r["Total"])]},
                               index=[r["Opção"] for r in sorted(rows, key=lambda r: r["Total"])]), horizontal=True)
-    st.caption("Total pago = entrada + parcelas + amortizações extras + tarifas + ITBI/escritura (se marcado), em valores de hoje, sem reajustes "
+    st.caption("Total pago = entrada + parcelas + amortizações extras + tarifas + ITBI/escritura (se marcado) + reforma (se escolhida), em valores de hoje, sem reajustes "
                "futuros. Custo extra = total pago − valor do imóvel. CET aproximado (o do consórcio inclui o reajuste anual informado; o do financiamento usa a TR estimada). Consórcio não tem juros, mas tem taxa de "
                "administração, fundo de reserva e seguro, e a contemplação (lance ou sorteio) não é garantida. "
                "Simulação com taxas de referência: não substitui a proposta oficial nem aconselhamento financeiro. "

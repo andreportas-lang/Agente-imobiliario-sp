@@ -348,7 +348,8 @@ def n_select(s):
         preco = c.get("preco") or ok_price(num(o.get("preco")), p["finalidade"])
         if area and area < min_area:
             continue
-        out.append({**o, "preco": preco, "area_m2": area, "url": c.get("url_final") or c["url"], "fonte": c["fonte"], "verificado": bool(c.get("verificado")),
+        out.append({**o, "preco": preco, "area_m2": area, "url": c.get("url_final") or c["url"], "fonte": c["fonte"],
+                    "trecho": c.get("trecho", "")[:500], "verificado": bool(c.get("verificado")),
                     "preco_origem": c.get("preco_origem", ""), "preco_busca": c.get("preco_busca"),
                     "tipo_detectado": main_tipo(set(c.get("tipos", []))), "tipo_flag": c.get("tipo_flag", "")})
     s["top3"] = out

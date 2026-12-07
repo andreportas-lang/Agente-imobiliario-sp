@@ -162,3 +162,23 @@ def test_cenarios_sem_financiamento_quando_entrada_cobre_preco():
 def test_cenarios_economia_da_amortizacao_extra():
     rows = pay_scenarios(500_000, 100_000, **{**KW, "extra_aa": 20_000})
     assert all(r["Economia"] > 0 for r in rows if r["Opção"].startswith("Financiamento"))
+
+
+# --- reforma no comparativo ---------------------------------------------------------
+def test_cenarios_reforma_entra_no_total_e_na_posse():
+    base = pay_scenarios(500_000, 100_000, **KW)
+    com = pay_scenarios(500_000, 100_000, **{**KW, "reforma": 80_000, "reforma_sem": 10})
+    assert len(com) == len(base)
+    for b, c in zip(base, com):
+        assert c["Total"] == pytest.approx(b["Total"] + 80_000)
+        assert c["Posse"].endswith("+ obra ~10 sem.")
+    for b, c in zip(base[1:], com[1:]):  # sem outro alerta, avisa que a obra exige caixa além da entrada
+        assert c["Alerta"] == (b["Alerta"] or "Reforma (R$ 80.000) exige caixa além da entrada")
+    assert "Faltam" in com[0]["Alerta"]  # à vista: a reforma aumenta o que falta
+
+
+def test_cenarios_reforma_com_pacote_do_modulo():
+    from agente import reforma as rf
+    medio = next(p for p in rf.packages(70, "Médio") if p["chave"] == "medio")
+    rows = pay_scenarios(500_000, 100_000, **{**KW, "reforma": medio["total"], "reforma_sem": medio["semanas"]})
+    assert rows[0]["Total"] == pytest.approx(475_000 + 500_000 * KW["itbi"] / 100 * KW["incluir"] + medio["total"])
