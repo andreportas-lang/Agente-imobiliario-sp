@@ -11,6 +11,8 @@ O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido na bar
 | Arquivo | Função |
 |---|---|
 | `app.py` | Todo o app: grafo, busca, filtros, chamadas de IA e interface |
+| `reforma.py` | Módulo de reforma, sem Streamlit: lê descrição/fotos/idade do anúncio, classifica o estado do imóvel e monta os pacotes leve, médio e completo com custo por m² e prazo |
+| `tests/` | Testes do módulo de reforma (`python -m pytest tests`) |
 | `requirements.txt` | Dependências (`streamlit`, `openai`, `anthropic`, `requests`, `ddgs`, `curl_cffi`). O `curl_cffi` é opcional: faz as requisições com "impressão digital" de navegador, o que ajuda a verificar anúncios em sites que bloqueiam robôs |
 | `usage_log.json` | Criado automaticamente. Guarda histórico de custos e saldo informado |
 | `cart.json` | Criado automaticamente. Guarda os imóveis do carrinho |
@@ -158,6 +160,15 @@ A janela destaca o menor custo total, a menor parcela inicial e o menor CET, e m
 **Taxas de referência** (editáveis na própria janela): financiamento com taxas mínimas nominais a.a. + TR, segundo reportagens de out/2026 (Exame/MySide: Bradesco 15%, Itaú 12,95%, Santander 12,49%) e de jun/2026 (Caixa 10,26%, Banco do Brasil 11,60%; os dois podem ter reajustado depois). Consórcio: taxas de administração médias divulgadas pelo Serasa (17% a 20%) e fundo de reserva típico de 2%. O botão **Atualizar taxas via web (IA)** pesquisa valores atuais com a busca nativa do provedor (custo de ~US$ 0,01 por busca + tokens, registrado na aba Eficiência).
 
 Limites: valores em moeda de hoje, sem reajustes futuros; as taxas reais dependem de renda, score, relacionamento e entrada; é uma simulação, não substitui a proposta oficial nem aconselhamento financeiro.
+
+### 6.2 Reforma (dentro da janela de pagamento)
+
+A seção **🔨 Reforma** estima o estado do imóvel e o custo de deixá-lo pronto:
+- **Estado** em 4 níveis (novo/reformado, bom, regular, precisa de reforma). Por padrão vem de uma heurística grátis (palavras do anúncio, como "reformado" ou "precisa de reforma", e idade do prédio). **Ler descrição e fotos do anúncio** abre a página e extrai descrição, fotos e ano de construção. **Classificar com IA** envia descrição e até 4 fotos ao provedor escolhido (fotos exigem modelo com visão; se as fotos falharem, a análise é só pelo texto; custo registrado na aba Eficiência).
+- **Pacotes** com R$/m² (referência e faixa), total e prazo: leve (R$ 250–650/m², pintura e reparos), médio (R$ 700–1.600/m², pisos, banheiro e cozinha parciais) e completo (R$ 1.500–3.800/m², elétrica e hidráulica novas). Ajuste por padrão de acabamento (econômico ×0,8, médio ×1, alto ×1,5). O pacote sugerido segue o estado.
+- O pacote escolhido entra no **total pago** de todas as opções como pagamento à vista com recursos próprios, e o prazo da obra aparece na coluna Posse.
+
+Suposições: custos de São Paulo capital em 2026, mão de obra + material, sem projeto nem móveis planejados (guias Lar Pontual, out/2026, e meutudo, jan/2026); prazos com uma equipe. Ajuste as tabelas `PACOTES` e `PADRAO` em `reforma.py`.
 
 ### Sobre o saldo
 OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de API. O app desconta o custo de cada consulta do saldo que você digitar. É uma **estimativa** (só considera consultas feitas por este app). O saldo real fica no console de cobrança do provedor.
