@@ -292,7 +292,7 @@ def reforma_ai(item, det):
 
 
 def reforma_ui(item, kx):
-    """Seção de reforma do diálogo de pagamento. Devolve (custo escolhido em R$, prazo em semanas, somar à carta do consórcio)."""
+    """Seção de reforma do diálogo de pagamento. Devolve (custo escolhido em R$, prazo em semanas, somar à carta do consórcio, parâmetros do financiamento da obra)."""
     import pandas as pd
 
     e = htmllib.escape
@@ -337,7 +337,7 @@ def reforma_ui(item, kx):
             st.caption("Provável troca: " + ", ".join(cls["itens"]))
         if area <= 0:
             st.info("Informe a área para calcular o custo da reforma.")
-            return 0.0, 0, False
+            return 0.0, 0, False, {"on": False}
         pk = rf.packages(area, padrao, 1.0, cls["nivel"])
         st.dataframe(pd.DataFrame([{
             "Pacote": p["pacote"] + (" ⭐ sugerido" if p["recomendado"] else ""), "R$/m²": brl(p["m2"]),
@@ -351,13 +351,24 @@ def reforma_ui(item, kx):
                    "planejados), de guias de reforma (Lar Pontual, out/2026; meutudo, jan/2026). Peça orçamentos: a "
                    "faixa real varia muito. Por padrão a reforma é paga à vista, com recursos próprios, logo após a compra.")
         if esc == "Nenhuma":
-            return 0.0, 0, False
+            return 0.0, 0, False, {"on": False}
         p = next(p for p in pk if p["pacote"] == esc)
         no_cons = st.checkbox("Somar a reforma à carta do consórcio", value=False, key=f"{kx}_ref_cons",
                               help="O consórcio passa a financiar a obra: a carta sobe, e a reforma paga taxa de administração, "
                                    "fundo de reserva e seguro. A obra só começa depois da contemplação (não garantida). "
                                    "À vista e financiamento continuam pagando a reforma com dinheiro próprio.")
-        return p["total"], p["semanas"], no_cons
+        fin = st.checkbox("Financiar a reforma nas opções de financiamento", value=False, key=f"{kx}_ref_fin",
+                          help="O financiamento do imóvel só cobre a compra. Aqui a obra vira um empréstimo à parte "
+                               "(linha de reforma ou crédito com garantia do imóvel), em parcelas Price somadas à 1ª parcela.")
+        fp = {"on": False}
+        if fin:
+            f1, f2, f3 = st.columns(3)
+            fp = {"on": True,
+                  "taxa": f1.number_input("Taxa da reforma (% a.a.)", 1.0, 60.0, 18.0, 0.5, key=f"{kx}_ref_taxa",
+                                          help="Suposição: crédito com garantia de imóvel/linha de reforma costuma ficar entre 12% e 24% a.a. Confirme com o banco."),
+                  "anos": f2.number_input("Prazo (anos)", 1, 35, 10, 1, key=f"{kx}_ref_anos"),
+                  "cota": f3.number_input("Financia até (% da obra)", 10.0, 100.0, 80.0, 5.0, key=f"{kx}_ref_cota")}
+        return p["total"], p["semanas"], no_cons, fp
 
 
 @st.dialog("💳 Avaliação de pagamento", width="large")
@@ -438,10 +449,11 @@ def pay_dialog(item):
                    "Caixa e Banco do Brasil podem ter reajustado depois. Consórcio: médias divulgadas pelo Serasa. "
                    "As taxas reais dependem do seu perfil, da renda e da entrada.")
 
-    ref_custo, ref_sem, ref_cons = reforma_ui(item, kx)
+    ref_custo, ref_sem, ref_cons, ref_fin = reforma_ui(item, kx)
     rows = pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itbi, desc, seg_f, tarifa, adm_m, tr,
                          seg_c, incluir, inc_cons, extra_aa, "prazo" if modo_am == "Reduzir prazo" else "parcela",
-                         ref_custo, ref_sem, ref_cons)
+                         ref_custo, ref_sem, ref_cons, ref_fin["on"],
+                         ref_fin.get("taxa", 18.0), ref_fin.get("anos", 10), ref_fin.get("cota", 80.0))
     if entrada >= preco:
         st.success("Sua entrada cobre o valor do imóvel: dá para comprar à vista.")
 

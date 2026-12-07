@@ -196,3 +196,21 @@ def test_reforma_na_carta_do_consorcio():
             assert "carta + reforma" in c["Detalhe"] and c["Alerta"] == b["Alerta"]
         else:  # à vista e financiamento não mudam
             assert c["Total"] == pytest.approx(r["Total"])
+
+
+def test_reforma_financiada_nas_linhas_de_financiamento():
+    ref = pay_scenarios(500_000, 100_000, **{**KW, "reforma": 80_000, "reforma_sem": 10})
+    fin = pay_scenarios(500_000, 100_000, **{**KW, "reforma": 80_000, "reforma_sem": 10, "reforma_fin": True,
+                                             "taxa_ref_aa": 18.0, "anos_ref": 10, "cota_ref": 80.0})
+    n = 0
+    for r, f in zip(ref, fin):
+        if r["Opção"].startswith("Financiamento"):
+            n += 1
+            assert f["1ª parcela"] > r["1ª parcela"]               # soma a parcela do empréstimo da obra
+            assert f["Total"] > r["Total"]                         # juros sobre 64 mil por 10 anos
+            assert f["Total"] < r["Total"] + 64_000 * 2            # mas só sobre a parte financiada
+            assert "reforma financiada R$ 64.000" in f["Detalhe"]
+            assert f["Renda mín."] == pytest.approx(f["1ª parcela"] / 0.30)
+        else:
+            assert f["Total"] == pytest.approx(r["Total"])         # à vista e consórcio não mudam
+    assert n > 0

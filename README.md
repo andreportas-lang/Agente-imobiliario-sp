@@ -185,6 +185,8 @@ A seção **🔨 Reforma** estima o estado do imóvel e o custo de deixá-lo pro
 
 - **Somar à carta do consórcio** (opcional): a carta sobe pelo valor da obra e a reforma passa a pagar taxa de administração, fundo de reserva e seguro. A obra só começa depois da contemplação, que não é garantida. À vista e financiamento seguem pagando a reforma com dinheiro próprio.
 
+- **Financiar a reforma** (opcional, nas linhas de financiamento): o financiamento imobiliário comum só cobre a compra, então a obra vira um empréstimo à parte (Price), com taxa, prazo e % financiado editáveis (padrão: 18% a.a., 10 anos, 80% da obra; o resto sai do bolso). A parcela dele soma à 1ª parcela e à renda mínima; o CET do financiamento não inclui esse empréstimo. À vista e consórcio não mudam.
+
 Suposições: custos de São Paulo capital em 2026, mão de obra + material, sem projeto nem móveis planejados (guias Lar Pontual, out/2026, e meutudo, jan/2026); prazos com uma equipe. Ajuste as tabelas `PACOTES` e `PADRAO` em `agente/reforma.py`.
 
 ### Sobre o saldo

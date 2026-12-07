@@ -96,11 +96,15 @@ def cons_calc(carta, n, adm_pct, fr_pct, seg_pct_m, mes_cont):
 
 
 def pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itbi, desc, seg_f, tarifa, adm_m, tr,
-                  seg_c, incluir, inc_cons=0.0, extra_aa=0.0, modo_am="prazo", reforma=0.0, reforma_sem=0, reforma_consorcio=False):
+                  seg_c, incluir, inc_cons=0.0, extra_aa=0.0, modo_am="prazo", reforma=0.0, reforma_sem=0, reforma_consorcio=False,
+                  reforma_fin=False, taxa_ref_aa=18.0, anos_ref=10, cota_ref=80.0):
     """Monta as linhas do comparativo: à vista, financiamento (SAC/Price por banco) e consórcio (por administradora).
     reforma: custo da obra, pago com recursos próprios logo após a compra (entra no total de todas as opções).
     reforma_consorcio: soma a reforma à carta de crédito do consórcio (paga em parcelas, com taxa de administração e
-    fundo de reserva, em vez de à vista). Financiamento e à vista continuam pagando a obra com recursos próprios."""
+    fundo de reserva, em vez de à vista). Financiamento e à vista continuam pagando a obra com recursos próprios.
+    reforma_fin: financia a reforma nas linhas de financiamento, como um empréstimo À PARTE (Price, taxa_ref_aa a.a.,
+    anos_ref anos, até cota_ref % da obra; o resto sai do bolso). O financiamento imobiliário comum só cobre a compra
+    (e até a cota do imóvel), então a obra vem de linha de reforma/crédito com garantia. A parcela dele soma à 1ª parcela."""
     import pandas as pd
 
     aquisicao = preco * itbi / 100 if incluir else 0.0
@@ -122,12 +126,21 @@ def pay_scenarios(preco, entrada, banks, cons, anos, n_cons, mes_cont, cota, itb
                     r0 = fin_calc(preco - ent_fin, n_fin, taxa, sis, seg_f, adm_m, tarifa)
                     econ = r0["total_parcelas"] - (r["total_parcelas"] + r["extras"])
                     det += f" · amort. {brl(extra_aa)}/ano ({'reduz prazo' if modo_am == 'prazo' else 'reduz parcela'})"
+                primeira, total, alerta = r["primeira"], ent_fin + r["total_parcelas"] + r["extras"] + tarifa + custos, \
+                    f"Entrada ajustada ao mínimo ({brl(ent_min)})" if entrada < ent_min else ""
+                if reforma_fin and reforma > 0:
+                    emp = reforma * cota_ref / 100
+                    rr = fin_calc(emp, anos_ref * 12, taxa_ref_aa, "Price", 0.0, 0.0, 0.0)
+                    primeira += rr["primeira"]
+                    total += rr["total_parcelas"] - emp  # a obra já está em custos; troca o principal pelo que se paga
+                    det += f" · reforma financiada {brl(emp)} ({taxa_ref_aa:g}% a.a., {anos_ref} anos: {brl(rr['primeira'])}/mês)"
+                    alerta = alerta or f"CET não inclui o empréstimo da reforma; sobram {brl(reforma - emp)} da obra com recursos próprios"
                 rows.append({"Opção": f"Financiamento {b['Banco']} · {sis}", "Detalhe": det,
-                             "Entrada": ent_fin, "1ª parcela": r["primeira"], "Última": r["ultima"],
-                             "Total": ent_fin + r["total_parcelas"] + r["extras"] + tarifa + custos, "CET": r["cet"],
-                             "Renda mín.": r["primeira"] / 0.30, "Posse": "Imediata",
+                             "Entrada": ent_fin, "1ª parcela": primeira, "Última": r["ultima"],
+                             "Total": total, "CET": r["cet"],
+                             "Renda mín.": primeira / 0.30, "Posse": "Imediata",
                              "Prazo": f"{r['meses'] / 12:.1f} anos".replace(".", ","), "Economia": econ,
-                             "Alerta": f"Entrada ajustada ao mínimo ({brl(ent_min)})" if entrada < ent_min else ""})
+                             "Alerta": alerta, "obra_na_carta": bool(reforma_fin and reforma > 0)})
     no_cons = reforma if reforma_consorcio else 0.0  # parte da obra financiada pela carta
     carta = preco - entrada + no_cons
     if carta > 0:
