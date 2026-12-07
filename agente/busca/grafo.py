@@ -229,6 +229,18 @@ def n_native(s):
             f"{rejeitadas} links descartados por não serem de um imóvel")
 
 
+def diversify(cands):
+    """Ordena por score e, no empate, alterna os portais (1º de cada portal, depois o 2º...).
+    Sem isso, os anúncios diretos empatam no score máximo e o corte em 20 fica só com o primeiro portal da lista."""
+    cands = sorted(cands, key=lambda c: c.get("score", 0), reverse=True)
+    pos, seen = {}, {}
+    for c in cands:
+        key = (c.get("score", 0), c.get("fonte"))
+        seen[key] = seen.get(key, 0) + 1
+        pos[id(c)] = seen[key]
+    return sorted(cands, key=lambda c: (-c.get("score", 0), pos[id(c)]))
+
+
 def n_rank(s):
     p = s["profile"]
     bairro = norm(p["bairro"])
@@ -255,8 +267,7 @@ def n_rank(s):
                       + (1 if c["area"] and c["area"] >= p["area_m2"] else 0) + (2 if c.get("tipo_ok") else 0)
                       + (3 if c.get("direto") else 0))
         cands.append(c)
-    cands.sort(key=lambda c: c["score"], reverse=True)
-    s["cands"] = cands[:20]
+    s["cands"] = diversify(cands)[:20]
     nd = sum(1 for c in s["cands"] if c.get("direto"))
     return f"{len(s['cands'])} candidatos ({nd} diretos dos portais; {len(s['dropped'])} descartados de {len(s['raw'])})"
 
@@ -301,8 +312,7 @@ def n_enrich(s):
         else:
             c["score"] = c.get("score", 0) + (3 if c.get("verificado") else 0)  # verificados primeiro
             keep.append(c)
-    keep.sort(key=lambda c: c["score"], reverse=True)
-    s["cands"] = keep
+    s["cands"] = keep = diversify(keep)
     ok = sum(1 for c in todo if "erro" not in c["meta"] and c["meta"].get("status", 0) < 400)
     ver = sum(1 for c in keep if c.get("verificado"))
     if not todo:
