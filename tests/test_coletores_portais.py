@@ -84,7 +84,7 @@ def _com_xfail(site, motivo):
     return pytest.param(site, marks=pytest.mark.xfail(strict=True, reason=motivo)) if motivo else site
 
 
-AREA_XFAIL = {"Chaves na Mão": "coletor não lê a área (ela está no título e na URL: '...-45m2-RS...')"}
+AREA_XFAIL = {}
 
 
 @pytest.mark.parametrize("fin", list(CASOS))

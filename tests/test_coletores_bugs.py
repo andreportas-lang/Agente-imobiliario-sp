@@ -26,7 +26,6 @@ def ctx(fin="alugar"):
     return app.coll_ctx(dict(CASOS[fin]))
 
 
-@pytest.mark.xfail(strict=True, reason="collect_page aborta no 1º erro HTTP em vez de tentar a página sem filtro de tipo")
 def test_pagina_filtrada_404_tenta_sem_filtro(monkeypatch):
     pedidas = []
 
@@ -39,7 +38,6 @@ def test_pagina_filtrada_404_tenta_sem_filtro(monkeypatch):
     assert len(itens) == 6 and "sem filtro" in onde
 
 
-@pytest.mark.xfail(strict=True, reason="'captcha' no <head> (script do reCAPTCHA) é lido como página anti-robô")
 def test_script_recaptcha_nao_e_bloqueio(monkeypatch):
     html = ('<html><head><script src="https://www.google.com/recaptcha/api.js"></script></head>'
             f"<body>{ANUNCIOS}</body></html>")
@@ -68,3 +66,8 @@ def test_glue_paginacao_avanca_pelo_tamanho_da_pagina(monkeypatch):
     monkeypatch.setattr(creq, "get", get)
     app.collect_glue("Viva Real", ctx(), "alugar")
     assert froms == [0, 24, 48]
+
+
+def test_loft_pede_pagina_ja_filtrada_por_preco_e_area():
+    url = app.PAGE_COLLECTORS_DEFAULT["Loft"].format_map(ctx())
+    assert "precoMax=6600" in url and "areaMin=50" in url  # 6000 + 10% de tolerância; 60 - 10 m²

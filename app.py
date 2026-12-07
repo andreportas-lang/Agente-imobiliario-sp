@@ -83,10 +83,10 @@ CITY_UF = {"sao-paulo": "sp", "rio-de-janeiro": "rj", "belo-horizonte": "mg", "c
            "sao-luis": "ma", "cuiaba": "mt", "campo-grande": "ms", "ribeirao-preto": "sp", "sorocaba": "sp",
            "sao-jose-dos-campos": "sp", "joinville": "sc", "londrina": "pr", "uberlandia": "mg"}
 # Coletores diretos: leem a página de busca do próprio portal (dezenas de anúncios atuais por consulta).
-# Placeholders: {bairro_slug} {cidade_slug} {uf} {UF} {estado} {alugar_comprar} {aluguel_venda} {para_alugar_a_venda}
+# Placeholders: {bairro_slug} {cidade_slug} {uf} {UF} {estado} {alugar_comprar} {aluguel_venda} {para_alugar_a_venda} {preco_max} {area_min}
 PAGE_COLLECTORS_DEFAULT = {
     "QuintoAndar": "https://www.quintoandar.com.br/{alugar_comprar}/imovel/{bairro_slug}-{cidade_slug}-{uf}-brasil{tipo_path}",
-    "Loft": "https://loft.com.br/{aluguel_venda}/imoveis/{uf}/{cidade_slug}/{bairro_slug}_{cidade_slug}_{uf}",
+    "Loft": "https://loft.com.br/{aluguel_venda}/imoveis/{uf}/{cidade_slug}/{bairro_slug}_{cidade_slug}_{uf}?precoMax={preco_max}&areaMin={area_min}",
     "Chaves na Mão": "https://www.chavesnamao.com.br/imoveis-{para_alugar_a_venda}/{uf}-{cidade_slug}/{bairro_slug}/",
     "Pilar Homes": "https://www.pilarhomes.com.br/{aluguel_venda}/imoveis/{bairro_slug}-{cidade_slug}-{uf}-brasil{tipo_path}",
     "Tamaras": "", "Thura": "",
@@ -1015,7 +1015,7 @@ def coll_ctx(p, uf_default="sp"):
                      cidade_slug=norm(p.get("cidade")), uf=uf, UF=uf.upper(), estado=UF_NAMES.get(uf, ""),
                      alugar_comprar="alugar" if rent else "comprar", aluguel_venda="aluguel" if rent else "venda",
                      para_alugar_a_venda="para-alugar" if rent else "a-venda", business="RENTAL" if rent else "SALE",
-                     tipo=p.get("tipo") or "", tipo_path=TIPO_PATH.get(p.get("tipo") or "", ""), valor_max=int(p["valor_max"]), area_min=int(p["area_m2"]) - AREA_TOL_DOWN)
+                     tipo=p.get("tipo") or "", tipo_path=TIPO_PATH.get(p.get("tipo") or "", ""), valor_max=int(p["valor_max"]), preco_max=int(p["valor_max"] * (1 + PRICE_TOL)), area_min=int(p["area_m2"]) - AREA_TOL_DOWN)
 
 
 def _first(d, keys):
@@ -1076,13 +1076,16 @@ def listing_from_dict(d, base, fin, site):
     area = _num(_first(d, AREA_KEYS))
     if area is not None and not 10 <= area <= 5000:
         area = None
+    title = str(_first(d, TITLE_KEYS) or "").strip()
+    if area is None and price:  # ex.: Chaves na Mão só traz a área no título ("45 m²") e na URL ("...-45m2-RS850000/")
+        m = re.search(r"-(\d{2,4})m2(?:-|/|$)", urlparse(url).path)
+        area = first_area(title) or (int(m.group(1)) if m and 10 <= int(m.group(1)) <= 2000 else None)
     if not price and not area:
         return None
     tipo = _first(d, TYPE_KEYS)
     tipo = GLUE_TIPOS.get(str(tipo), str(tipo or "")).lower()
     addr = d.get("address") if isinstance(d.get("address"), dict) else d
     hood, city = _first(addr, HOOD_KEYS) or _first(d, HOOD_KEYS), _first(addr, CITY_KEYS) or _first(d, CITY_KEYS)
-    title = str(_first(d, TITLE_KEYS) or "").strip()
     quartos = _num(_first(d, ("bedrooms", "quartos", "dormitorios", "rooms")))
     label = " ".join(x for x in (tipo.capitalize() if tipo else "Imóvel", f"{area} m²" if area else "",
                                  f"em {hood}" if hood else "") if x)
@@ -1153,13 +1156,16 @@ def collect_page(site, tmpl, ctx, fin):
         url = t.format_map(ctx)
         r = http_get(url)
         if r.status_code >= 400:
+            if t != tries[-1] and r.status_code not in (403, 429):  # ex.: 404 na página filtrada por tipo: tenta a geral
+                last = url
+                continue
             raise RuntimeError(f"HTTP {r.status_code}{' (bloqueio)' if r.status_code in (403, 429) else ''}")
+        items = extract_listings(r.text[:3_000_000], str(r.url), fin, site)
+        if items:  # só é bloqueio se não veio nenhum anúncio (páginas normais citam "captcha" em scripts)
+            return items, url + ("" if t == tries[0] else " [sem filtro de tipo]")
         probe = norm(r.text[:3000]).replace("-", " ")
         if any(h in probe for h in BLOCKED_HINTS):
             raise RuntimeError("página anti-robô (captcha)")
-        items = extract_listings(r.text[:3_000_000], str(r.url), fin, site)
-        if items:
-            return items, url + ("" if t == tries[0] else " [sem filtro de tipo]")
         last = url
     return [], last
 

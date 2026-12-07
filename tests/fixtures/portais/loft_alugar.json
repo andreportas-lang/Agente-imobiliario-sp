@@ -9,54 +9,54 @@
   "area_m2": 60,
   "finalidade": "alugar"
  },
- "capturado_em": "2026-12-07T01:51:21+00:00",
- "segundos": 0.8,
+ "capturado_em": "2026-12-07T01:55:06+00:00",
+ "segundos": 0.9,
  "erro": "",
- "onde": "https://loft.com.br/aluguel/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+ "onde": "https://loft.com.br/aluguel/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp?precoMax=6600&areaMin=50",
  "anuncios": 38,
  "com_preco": 38,
  "com_area": 38,
  "exemplos": [
   {
-   "url": "https://loft.com.br/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-2-quartos-106m2/2kms2oar?tipoTransacao=aluguel",
+   "url": "https://loft.com.br/imovel/apartamento-rua-capote-valente-pinheiros-sao-paulo-1-quarto-51m2/is50q6v5?tipoTransacao=aluguel",
    "fonte": "Loft",
-   "titulo": "true 2kms2oar 0 true listings undefined Redecorar Chegou este mês Ver 4 anúncios 4 anúncios Cobertura R$ 22.000 Condomín",
-   "trecho": " true 2kms2oar 0 true listings undefined Redecorar Chegou este mês Ver 4 anúncios 4 anúncios Cobertura R$ 22.000 Condomínio: R$ 1.778 /mês R. Oscar Freire, Pinheiros Área 106 m² Quartos 2 quartos Vagas 2 vagas Ver 4 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-1-quarto-94m2",
-   "preco": 22000,
-   "area": 106,
+   "titulo": "true is50q6v5 0 true listings sixteenToNine Redecorar Ver mais sobre o imóvel Apartamento R$ 6.000 Condomínio: R$ 1.700 ",
+   "trecho": " true is50q6v5 0 true listings sixteenToNine Redecorar Ver mais sobre o imóvel Apartamento R$ 6.000 Condomínio: R$ 1.700 /mês R. Capote Valente, Pinheiros Área 51 m² Quartos 1 quarto Vagas 1 vaga Ver contato true vdo7q4xh 1 true listings sixteenToNine <div c",
+   "preco": 6000,
+   "area": 51,
    "quartos": null,
    "cidade_item": ""
   },
   {
-   "url": "https://loft.com.br/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-1-quarto-94m2/txdiac2s?tipoTransacao=aluguel",
+   "url": "https://loft.com.br/imovel/apartamento-rua-costa-carvalho-pinheiros-sao-paulo-2-quartos-80m2/vdo7q4xh?tipoTransacao=aluguel",
    "fonte": "Loft",
-   "titulo": "true txdiac2s 1 true listings undefined Redecorar Chegou este mês Ver 10 anúncios 10 anúncios Cobertura R$ 22.000 Condom",
-   "trecho": " true txdiac2s 1 true listings undefined Redecorar Chegou este mês Ver 10 anúncios 10 anúncios Cobertura R$ 22.000 Condomínio: R$ 1.656 /mês R. Oscar Freire, Pinheiros Área 94 m² Quartos 1 quarto Vagas 1 vaga Ver 10 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-2-quartos-106",
-   "preco": 22000,
-   "area": 94,
+   "titulo": "true vdo7q4xh 1 true listings sixteenToNine Redecorar Chegou há 6 dias Ver mais sobre o imóvel Apartamento R$ 3.500 Cond",
+   "trecho": " true vdo7q4xh 1 true listings sixteenToNine Redecorar Chegou há 6 dias Ver mais sobre o imóvel Apartamento R$ 3.500 Condomínio: R$ 750 /mês R. Costa Carvalho, Pinheiros Área 80 m² Quartos 2 quartos Ver contato true ojp5zzio 2 true listings sixteenToNine <div class",
+   "preco": 3500,
+   "area": 80,
    "quartos": null,
    "cidade_item": ""
   },
   {
-   "url": "https://loft.com.br/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-2-quartos-106m2/inj0shl0?tipoTransacao=aluguel",
+   "url": "https://loft.com.br/imovel/apartamento-rua-fernao-dias-pinheiros-sao-paulo-1-quarto-50m2/ojp5zzio?tipoTransacao=aluguel",
    "fonte": "Loft",
-   "titulo": "true inj0shl0 2 true listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Cobertura R$ 21.900 Condom",
-   "trecho": " true inj0shl0 2 true listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Cobertura R$ 21.900 Condomínio: R$ 1.778 /mês R. Oscar Freire, Pinheiros Área 106 m² Quartos 2 quartos Vagas 2 vagas Ver contato true x1to5g98 3 true listings sixteenToNine <div class",
-   "preco": 21900,
-   "area": 106,
+   "titulo": "true ojp5zzio 2 true listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Apartamento R$ 5.800 Condo",
+   "trecho": " true ojp5zzio 2 true listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Apartamento R$ 5.800 Condomínio: R$ 820 /mês R. Fernão Dias, Pinheiros Área 50 m² Quartos 1 quarto Ver contato true 863pxeih 3 true listings sixteenToNine <div cla",
+   "preco": 5800,
+   "area": 50,
    "quartos": null,
    "cidade_item": ""
   }
  ],
  "chamadas": [
   {
-   "url": "https://loft.com.br/aluguel/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+   "url": "https://loft.com.br/aluguel/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp?precoMax=6600&areaMin=50",
    "params": null,
    "status": 200,
-   "final_url": "https://loft.com.br/aluguel/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+   "final_url": "https://loft.com.br/aluguel/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp?precoMax=6600&areaMin=50",
    "content_type": "text/html; charset=utf-8",
    "arquivo": "loft_alugar_0.html",
-   "bytes": 935925
+   "bytes": 899271
   }
  ]
 }

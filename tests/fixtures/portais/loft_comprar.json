@@ -9,54 +9,54 @@
   "area_m2": 70,
   "finalidade": "comprar"
  },
- "capturado_em": "2026-12-07T01:51:21+00:00",
- "segundos": 0.5,
+ "capturado_em": "2026-12-07T01:55:06+00:00",
+ "segundos": 0.4,
  "erro": "",
- "onde": "https://loft.com.br/venda/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+ "onde": "https://loft.com.br/venda/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp?precoMax=1650000&areaMin=60",
  "anuncios": 38,
  "com_preco": 38,
  "com_area": 38,
  "exemplos": [
   {
-   "url": "https://loft.com.br/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-2-quartos-161m2/b6utoe?tipoTransacao=venda",
+   "url": "https://loft.com.br/imovel/apartamento-rua-henrique-schaumann-pinheiros-sao-paulo-2-quartos-92m2/mk2243c1?tipoTransacao=venda",
    "fonte": "Loft",
-   "titulo": "true b6utoe 0 false listings undefined Redecorar Chegou este mês Ver 5 anúncios 5 anúncios Apartamento R$ 2.470.000 R. O",
-   "trecho": " true b6utoe 0 false listings undefined Redecorar Chegou este mês Ver 5 anúncios 5 anúncios Apartamento R$ 2.470.000 R. Oscar Freire, Pinheiros Área 161 m² Quartos 2 quartos Vagas 1 vaga Ver 5 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-padre-carvalho-pinheiros-sao-paulo-3-quartos-162m2/sgiegpo3?tipoTrans",
-   "preco": 2470000,
-   "area": 161,
+   "titulo": "true mk2243c1 0 false listings undefined Redecorar Chegou este mês Ver 2 anúncios 2 anúncios Apartamento R$ 1.280.000 R.",
+   "trecho": " true mk2243c1 0 false listings undefined Redecorar Chegou este mês Ver 2 anúncios 2 anúncios Apartamento R$ 1.280.000 R. Henrique Schaumann, Pinheiros Área 92 m² Quartos 2 quartos Vagas 1 vaga Ver 2 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-henrique-schaumann-pinheiros-sao-paulo-3-quartos-144m2/pl2wbgw",
+   "preco": 1280000,
+   "area": 92,
    "quartos": null,
    "cidade_item": ""
   },
   {
-   "url": "https://loft.com.br/imovel/apartamento-rua-padre-carvalho-pinheiros-sao-paulo-3-quartos-162m2/sgiegpo3?tipoTransacao=venda",
+   "url": "https://loft.com.br/imovel/apartamento-rua-henrique-schaumann-pinheiros-sao-paulo-3-quartos-144m2/pl2wbgw7?tipoTransacao=venda",
    "fonte": "Loft",
-   "titulo": "true sgiegpo3 1 false listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Apartamento R$ 2.600.000 ",
-   "trecho": " true sgiegpo3 1 false listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Apartamento R$ 2.600.000 R. Padre Carvalho, Pinheiros Área 162 m² Quartos 3 quartos Vagas 3 vagas Ver contato true koz7grrs 2 false listings undefined <div",
-   "preco": 2600000,
-   "area": 162,
+   "titulo": "true pl2wbgw7 1 false listings undefined Redecorar Ver 2 anúncios 2 anúncios Apartamento R$ 1.350.000 R. Henrique Schaum",
+   "trecho": " true pl2wbgw7 1 false listings undefined Redecorar Ver 2 anúncios 2 anúncios Apartamento R$ 1.350.000 R. Henrique Schaumann, Pinheiros Área 144 m² Quartos 3 quartos Vagas 1 vaga Ver 2 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-teodoro-sampaio-pinheiros-sao-paulo-2-quartos-77m2/10ae5x5?tipoTransac",
+   "preco": 1350000,
+   "area": 144,
    "quartos": null,
    "cidade_item": ""
   },
   {
-   "url": "https://loft.com.br/imovel/apartamento-rua-conego-eugenio-leite-pinheiros-sao-paulo-3-quartos-112m2/koz7grrs?tipoTransacao=venda",
+   "url": "https://loft.com.br/imovel/apartamento-rua-teodoro-sampaio-pinheiros-sao-paulo-2-quartos-77m2/10ae5x5?tipoTransacao=venda",
    "fonte": "Loft",
-   "titulo": "true koz7grrs 2 false listings undefined Redecorar Chegou este mês Ver 2 anúncios 2 anúncios Apartamento R$ 2.200.000 R.",
-   "trecho": " true koz7grrs 2 false listings undefined Redecorar Chegou este mês Ver 2 anúncios 2 anúncios Apartamento R$ 2.200.000 R. Cônego Eugênio Leite, Pinheiros Área 112 m² Quartos 3 quartos Vagas 1 vaga Ver 2 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-capote-valente-pinheiros-sao-paulo-3-quartos-110m2/m4ol6ifh",
-   "preco": 2200000,
-   "area": 112,
+   "titulo": "true 10ae5x5 2 false listings sixteenToNine Ver mais sobre o imóvel Apartamento R$ 480.000 R. Teodoro Sampaio, Pinheiros",
+   "trecho": " true 10ae5x5 2 false listings sixteenToNine Ver mais sobre o imóvel Apartamento R$ 480.000 R. Teodoro Sampaio, Pinheiros Área 77 m² Quartos 2 quartos Ver contato true tu3talhe 3 false listings sixteenToNine <div c",
+   "preco": 480000,
+   "area": 77,
    "quartos": null,
    "cidade_item": ""
   }
  ],
  "chamadas": [
   {
-   "url": "https://loft.com.br/venda/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+   "url": "https://loft.com.br/venda/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp?precoMax=1650000&areaMin=60",
    "params": null,
    "status": 200,
-   "final_url": "https://loft.com.br/venda/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+   "final_url": "https://loft.com.br/venda/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp?precoMax=1650000&areaMin=60",
    "content_type": "text/html; charset=utf-8",
    "arquivo": "loft_comprar_0.html",
-   "bytes": 983156
+   "bytes": 981838
   }
  ]
 }
