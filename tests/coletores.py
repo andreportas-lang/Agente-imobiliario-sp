@@ -1,6 +1,7 @@
 """Acesso às funções dos coletores para os testes e para o script de captura.
 
-Hoje elas moram em app.py; se forem para um pacote (agente/busca/coleta.py), basta ajustar aqui.
+Os coletores moram em agente/busca/coleta.py. `app` aponta para esse módulo (é nele que os testes trocam
+`http_get`); os nomes de configuração usados pelos testes são expostos nele também.
 """
 import logging
 import sys
@@ -11,10 +12,12 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "portais"
 sys.path.insert(0, str(RAIZ))
 logging.getLogger("streamlit").setLevel(logging.ERROR)
 
-try:  # layout futuro (pacote)
-    from agente.busca import coleta as app  # noqa: F401
-except ImportError:  # layout atual: tudo em app.py (importa em "bare mode" do Streamlit)
-    import app  # noqa: F401
+from agente import config  # noqa: E402
+from agente.busca import coleta as app  # noqa: E402
+
+for _nome in ("PAGE_COLLECTORS_DEFAULT", "SITES"):
+    if not hasattr(app, _nome):
+        setattr(app, _nome, getattr(config, _nome))
 
 # Consultas de referência: as mesmas da captura e dos testes ao vivo.
 CASOS = {
