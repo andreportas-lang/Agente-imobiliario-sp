@@ -1,0 +1,62 @@
+{
+ "site": "Loft",
+ "finalidade": "alugar",
+ "consulta": {
+  "cidade": "São Paulo",
+  "bairro": "Pinheiros",
+  "tipo": "apartamento",
+  "valor_max": 6000,
+  "area_m2": 60,
+  "finalidade": "alugar"
+ },
+ "capturado_em": "2026-12-07T01:51:21+00:00",
+ "segundos": 0.8,
+ "erro": "",
+ "onde": "https://loft.com.br/aluguel/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+ "anuncios": 38,
+ "com_preco": 38,
+ "com_area": 38,
+ "exemplos": [
+  {
+   "url": "https://loft.com.br/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-2-quartos-106m2/2kms2oar?tipoTransacao=aluguel",
+   "fonte": "Loft",
+   "titulo": "true 2kms2oar 0 true listings undefined Redecorar Chegou este mês Ver 4 anúncios 4 anúncios Cobertura R$ 22.000 Condomín",
+   "trecho": " true 2kms2oar 0 true listings undefined Redecorar Chegou este mês Ver 4 anúncios 4 anúncios Cobertura R$ 22.000 Condomínio: R$ 1.778 /mês R. Oscar Freire, Pinheiros Área 106 m² Quartos 2 quartos Vagas 2 vagas Ver 4 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-1-quarto-94m2",
+   "preco": 22000,
+   "area": 106,
+   "quartos": null,
+   "cidade_item": ""
+  },
+  {
+   "url": "https://loft.com.br/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-1-quarto-94m2/txdiac2s?tipoTransacao=aluguel",
+   "fonte": "Loft",
+   "titulo": "true txdiac2s 1 true listings undefined Redecorar Chegou este mês Ver 10 anúncios 10 anúncios Cobertura R$ 22.000 Condom",
+   "trecho": " true txdiac2s 1 true listings undefined Redecorar Chegou este mês Ver 10 anúncios 10 anúncios Cobertura R$ 22.000 Condomínio: R$ 1.656 /mês R. Oscar Freire, Pinheiros Área 94 m² Quartos 1 quarto Vagas 1 vaga Ver 10 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-2-quartos-106",
+   "preco": 22000,
+   "area": 94,
+   "quartos": null,
+   "cidade_item": ""
+  },
+  {
+   "url": "https://loft.com.br/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-2-quartos-106m2/inj0shl0?tipoTransacao=aluguel",
+   "fonte": "Loft",
+   "titulo": "true inj0shl0 2 true listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Cobertura R$ 21.900 Condom",
+   "trecho": " true inj0shl0 2 true listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Cobertura R$ 21.900 Condomínio: R$ 1.778 /mês R. Oscar Freire, Pinheiros Área 106 m² Quartos 2 quartos Vagas 2 vagas Ver contato true x1to5g98 3 true listings sixteenToNine <div class",
+   "preco": 21900,
+   "area": 106,
+   "quartos": null,
+   "cidade_item": ""
+  }
+ ],
+ "chamadas": [
+  {
+   "url": "https://loft.com.br/aluguel/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+   "params": null,
+   "status": 200,
+   "final_url": "https://loft.com.br/aluguel/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+   "content_type": "text/html; charset=utf-8",
+   "arquivo": "loft_alugar_0.html",
+   "bytes": 935925
+  }
+ ]
+}

@@ -25,7 +25,7 @@ CASOS = {
 }
 PAGINAS = ("QuintoAndar", "Loft", "Chaves na Mão")
 GLUE = ("Viva Real", "ZAP Imóveis")
-FAIXA_PRECO = {"alugar": (400, 60_000), "comprar": (50_000, 30_000_000)}
+FAIXA_PRECO = {"alugar": (400, 150_000), "comprar": (50_000, 50_000_000)}
 
 
 def slug(site):

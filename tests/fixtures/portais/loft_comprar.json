@@ -1,0 +1,62 @@
+{
+ "site": "Loft",
+ "finalidade": "comprar",
+ "consulta": {
+  "cidade": "São Paulo",
+  "bairro": "Pinheiros",
+  "tipo": "apartamento",
+  "valor_max": 1500000,
+  "area_m2": 70,
+  "finalidade": "comprar"
+ },
+ "capturado_em": "2026-12-07T01:51:21+00:00",
+ "segundos": 0.5,
+ "erro": "",
+ "onde": "https://loft.com.br/venda/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+ "anuncios": 38,
+ "com_preco": 38,
+ "com_area": 38,
+ "exemplos": [
+  {
+   "url": "https://loft.com.br/imovel/apartamento-rua-oscar-freire-pinheiros-sao-paulo-2-quartos-161m2/b6utoe?tipoTransacao=venda",
+   "fonte": "Loft",
+   "titulo": "true b6utoe 0 false listings undefined Redecorar Chegou este mês Ver 5 anúncios 5 anúncios Apartamento R$ 2.470.000 R. O",
+   "trecho": " true b6utoe 0 false listings undefined Redecorar Chegou este mês Ver 5 anúncios 5 anúncios Apartamento R$ 2.470.000 R. Oscar Freire, Pinheiros Área 161 m² Quartos 2 quartos Vagas 1 vaga Ver 5 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-padre-carvalho-pinheiros-sao-paulo-3-quartos-162m2/sgiegpo3?tipoTrans",
+   "preco": 2470000,
+   "area": 161,
+   "quartos": null,
+   "cidade_item": ""
+  },
+  {
+   "url": "https://loft.com.br/imovel/apartamento-rua-padre-carvalho-pinheiros-sao-paulo-3-quartos-162m2/sgiegpo3?tipoTransacao=venda",
+   "fonte": "Loft",
+   "titulo": "true sgiegpo3 1 false listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Apartamento R$ 2.600.000 ",
+   "trecho": " true sgiegpo3 1 false listings sixteenToNine Redecorar Chegou este mês Ver mais sobre o imóvel Apartamento R$ 2.600.000 R. Padre Carvalho, Pinheiros Área 162 m² Quartos 3 quartos Vagas 3 vagas Ver contato true koz7grrs 2 false listings undefined <div",
+   "preco": 2600000,
+   "area": 162,
+   "quartos": null,
+   "cidade_item": ""
+  },
+  {
+   "url": "https://loft.com.br/imovel/apartamento-rua-conego-eugenio-leite-pinheiros-sao-paulo-3-quartos-112m2/koz7grrs?tipoTransacao=venda",
+   "fonte": "Loft",
+   "titulo": "true koz7grrs 2 false listings undefined Redecorar Chegou este mês Ver 2 anúncios 2 anúncios Apartamento R$ 2.200.000 R.",
+   "trecho": " true koz7grrs 2 false listings undefined Redecorar Chegou este mês Ver 2 anúncios 2 anúncios Apartamento R$ 2.200.000 R. Cônego Eugênio Leite, Pinheiros Área 112 m² Quartos 3 quartos Vagas 1 vaga Ver 2 anúncios <a class=\"MuiButtonBase-root MuiCardActionArea-root jss1k4m2ad\" tabindex=\"0\" aria-disabled=\"false\" href=\"/imovel/apartamento-rua-capote-valente-pinheiros-sao-paulo-3-quartos-110m2/m4ol6ifh",
+   "preco": 2200000,
+   "area": 112,
+   "quartos": null,
+   "cidade_item": ""
+  }
+ ],
+ "chamadas": [
+  {
+   "url": "https://loft.com.br/venda/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+   "params": null,
+   "status": 200,
+   "final_url": "https://loft.com.br/venda/imoveis/sp/sao-paulo/pinheiros_sao-paulo_sp",
+   "content_type": "text/html; charset=utf-8",
+   "arquivo": "loft_comprar_0.html",
+   "bytes": 983156
+  }
+ ]
+}
