@@ -43,6 +43,14 @@ def card_html(i, o, fin):
     pills = []
     if o.get("tipo_detectado"):
         pills.append(f'<span class="pill">🏷️ {e(o["tipo_detectado"])}</span>')
+    est = o.get("estado") or {}
+    if est.get("estado") and est.get("confianca") != "baixa":
+        idade = f", ~{est['idade']} anos" if est.get("idade") is not None else ""
+        pills.append(f'<span class="pill" title="{e("; ".join(est.get("motivos") or []))}">🔧 {e(est["estado"])}{e(idade)}</span>')
+    if o.get("reforma_estimada"):
+        pills.append(f'<span class="pill">🧱 reforma ~{e(brl(o["reforma_estimada"]))}</span>')
+    if o.get("similaridade"):
+        pills.append(f'<span class="pill" title="{e(o.get("parecido_com") or "")}">🛒 {int(o["similaridade"])}% parecido com o carrinho</span>')
     if o.get("verificado"):
         pills.append('<span class="pill">✅ anúncio confirmado no ar</span>')
     if pills:

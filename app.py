@@ -204,7 +204,9 @@ def toggle_cart(k, o):
         if all(c["url"] != o["url"] for c in ss.cart):
             pf = ss.profile
             item = {f: o.get(f) for f in ("titulo", "fonte", "preco", "area_m2", "quartos", "aderencia", "motivo", "url",
-                                          "tipo_detectado", "tipo_flag", "verificado", "preco_origem", "preco_busca", "trecho")}
+                                          "tipo_detectado", "tipo_flag", "verificado", "preco_origem", "preco_busca", "trecho",
+                                          "bairro", "reforma_estimada", "estado")}
+            item["bairro"] = item["bairro"] or pf.get("bairro")
             item.update({"finalidade": pf.get("finalidade"), "salvo_em": time.strftime("%d/%m %H:%M"),
                          "busca": f"{pf.get('bairro', '')}/{pf.get('cidade', '')} · {pf.get('finalidade', '')}"})
             ss.cart.append(item)
@@ -527,7 +529,7 @@ with box:
             st.markdown(prompt)
         with st.chat_message("assistant"):
             state = {
-                "user_msg": prompt, "history": list(ss.messages), "profile": dict(ss.profile), "top3": ss.top3,
+                "user_msg": prompt, "history": list(ss.messages), "profile": dict(ss.profile), "top3": ss.top3, "cart": list(ss.cart),
                 "provider": provider, "model": model.strip() or DEFAULT_MODELS[provider],
                 "cidade_default": cidade, "sites": sites or list(SITES)[:3], "attempt": 0,
                 "native_fb": native_fb or motor == "IA (busca nativa)", "native_used": False, "engines": engines,
