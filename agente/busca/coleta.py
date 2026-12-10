@@ -1,5 +1,6 @@
 """Coletores diretos: páginas de busca dos portais, API glue e Apify."""
 import concurrent.futures as cf
+from datetime import date
 import json
 import re
 import requests
@@ -105,11 +106,13 @@ def listing_from_dict(d, base, fin, site):
     addr = d.get("address") if isinstance(d.get("address"), dict) else d
     hood, city = _first(addr, HOOD_KEYS) or _first(d, HOOD_KEYS), _first(addr, CITY_KEYS) or _first(d, CITY_KEYS)
     quartos = _num(_first(d, ("bedrooms", "quartos", "dormitorios", "rooms")))
+    ano = _num(_first(d, ("yearBuilt", "constructionYear", "buildYear", "anoConstrucao", "ano_construcao")))
+    idade = max(date.today().year - ano, 0) if ano and 1900 <= ano <= date.today().year + 4 else None
     label = " ".join(x for x in (tipo.capitalize() if tipo else "Imóvel", f"{area} m²" if area else "",
                                  f"em {hood}" if hood else "") if x)
     return {"url": url, "fonte": site, "titulo": (title or label)[:160],
             "trecho": f"{tipo} {label}. {hood or ''}, {city or ''}. {quartos or ''} quartos"[:350],
-            "preco": price, "area": area, "quartos": quartos, "cidade_item": str(city or ""), "bairro_item": str(hood or "")}
+            "preco": price, "area": area, "quartos": quartos, "cidade_item": str(city or ""), "bairro_item": str(hood or ""), "idade": idade}
 
 
 def _walk_json(obj, found, budget):

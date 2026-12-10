@@ -12,6 +12,7 @@ from agente.config import AREA_TOL_DOWN, PRICE_TOL, SITES, SITE_PATH
 from agente.infra import CACHE, cached, hint
 from agente.llm import llm, llm_web, num, parse_json
 from agente.motor import Graph
+from agente.ranking import pontos_extras
 
 
 def n_extract(s):
@@ -266,6 +267,9 @@ def n_rank(s):
         c["score"] = (2 * (bairro in norm(text + " " + c["url"])) + 2 * bool(c["preco"]) + 2 * bool(c["area"])
                       + (1 if c["area"] and c["area"] >= p["area_m2"] else 0) + (2 if c.get("tipo_ok") else 0)
                       + (3 if c.get("direto") else 0))
+        # estado do imóvel (reforma/idade) + parecença com o carrinho; ver agente/ranking.py para os pesos
+        c["score_base"] = c["score"]
+        c["score"] += pontos_extras(c, p, s.get("cart"), s.get("user_msg", ""))
         cands.append(c)
     s["cands"] = diversify(cands)[:20]
     nd = sum(1 for c in s["cands"] if c.get("direto"))
@@ -310,6 +314,8 @@ def n_enrich(s):
         if why:
             s["dropped"].append({"url": c["url"], "motivo": why})
         else:
+            if not c.get("direto"):  # a descrição lida da página pode mudar o estado estimado
+                c["score"] = c.get("score_base", 0) + pontos_extras(c, p, s.get("cart"), s.get("user_msg", ""))
             c["score"] = c.get("score", 0) + (3 if c.get("verificado") else 0)  # verificados primeiro
             keep.append(c)
     s["cands"] = keep = diversify(keep)
@@ -336,14 +342,18 @@ def n_select(s):
     compact = [{"id": i, "fonte": c["fonte"], "titulo": c["titulo"][:120], "trecho": c["trecho"][:350],
                 "preco_detectado": c.get("preco"), "area_detectada": c.get("area"),
                 "tipo_detectado": main_tipo(set(c.get("tipos", []))), "verificado": bool(c.get("verificado")),
-                "do_portal": bool(c.get("direto")), "quartos": c.get("quartos")}
+                "do_portal": bool(c.get("direto")), "quartos": c.get("quartos"),
+                "estado_estimado": (c.get("estado") or {}).get("estado") if (c.get("estado") or {}).get("confianca") != "baixa" else None,
+                "reforma_estimada": c.get("reforma_estimada"), "parecido_com_carrinho": c.get("similaridade")}
                for i, c in enumerate(pool)]
     crit = {k: v for k, v in p.items() if not k.startswith("_")}
     system = ("Você é um corretor especialista. Escolha até 3 anúncios que melhor atendem aos critérios, SOMENTE entre "
               "os candidatos fornecidos. Nunca invente dados: use null quando não souber. Responda só JSON.")
     user = (f"Critérios: {json.dumps(crit, ensure_ascii=False)}\n"
             f"REGRAS: área mínima {min_area} m² (nunca escolha área menor); valor máximo R$ {int(p['valor_max'])}; cidade obrigatória: {p['cidade']}; tipo obrigatório: {p.get('tipo') or 'qualquer'}; "
-            "prefira anúncios com verificado=true (confirmados no ar) e com preço e área confirmados; se não aparecerem nos dados, use null.\n"
+            "prefira anúncios com verificado=true (confirmados no ar) e com preço e área confirmados; se não aparecerem nos dados, use null. "
+            "Os candidatos já vêm ordenados pelo ranking (estado do imóvel e parecença com o carrinho incluídos); "
+            "em caso de dúvida, prefira imóveis em melhor estado e com parecido_com_carrinho alto, e cite isso no motivo.\n"
             f"Candidatos: {json.dumps(compact, ensure_ascii=False)}\n\n"
             'Formato: {"opcoes":[{"id":int,"titulo":str,"preco":number|null,"area_m2":number|null,"quartos":number|null,'
             '"aderencia":0-100,"motivo":"1-2 frases","alertas":["divergências com o pedido"]}]} ordenado por aderência.')
@@ -361,7 +371,10 @@ def n_select(s):
         out.append({**o, "preco": preco, "area_m2": area, "url": c.get("url_final") or c["url"], "fonte": c["fonte"],
                     "trecho": c.get("trecho", "")[:500], "verificado": bool(c.get("verificado")),
                     "preco_origem": c.get("preco_origem", ""), "preco_busca": c.get("preco_busca"),
-                    "tipo_detectado": main_tipo(set(c.get("tipos", []))), "tipo_flag": c.get("tipo_flag", "")})
+                    "tipo_detectado": main_tipo(set(c.get("tipos", []))), "tipo_flag": c.get("tipo_flag", ""),
+                    "bairro": c.get("bairro_item") or p.get("bairro"), "estado": c.get("estado"),
+                    "reforma_estimada": c.get("reforma_estimada"), "similaridade": c.get("similaridade"),
+                    "parecido_com": c.get("parecido_com"), "score_motivo": c.get("score_motivo", "")})
     s["top3"] = out
     return f"{len(out)} opções escolhidas"
 
