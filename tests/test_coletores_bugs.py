@@ -95,3 +95,34 @@ def test_quintoandar_json_le_vagas():
             '"parkingSpots":1,"bedrooms":2}]}</script>')
     itens = app.extract_listings(html, "https://www.quintoandar.com.br/", "alugar", "QuintoAndar")
     assert itens and itens[0]["vagas"] == 1
+
+
+PILAR = __import__("pathlib").Path(__file__).parent / "fixtures" / "pilar"
+
+
+def test_pilar_le_payload_nuxt_com_vagas():
+    html = (PILAR / "comprar_pagina1.html").read_text(encoding="utf-8")
+    itens = app.extract_listings(html, "https://www.pilarhomes.com.br/", "comprar", "Pilar Homes")
+    assert len(itens) == 12
+    assert all(i["preco"] and i["quartos"] for i in itens)
+    assert sum(1 for i in itens if i["area"]) >= 10 and sum(1 for i in itens if i["vagas"] is not None) >= 10
+
+
+def test_pilar_pagina_varias_paginas(monkeypatch):
+    paginas = {1: "comprar_pagina1.html", 2: "comprar_pagina2.html"}
+    pedidas = []
+
+    def get(url):
+        pedidas.append(url)
+        n = int(url.split("page=")[1]) if "page=" in url else 1
+        return R(200, (PILAR / paginas[n]).read_text(encoding="utf-8") if n in paginas else "<html></html>", url)
+
+    monkeypatch.setattr(app, "http_get", get)
+    itens, _ = app.collect_page("Pilar Homes", app.PAGE_COLLECTORS_DEFAULT["Pilar Homes"], ctx("comprar"), "comprar")
+    assert len(itens) == 24 and len({i["url"] for i in itens}) == 24
+    assert any("page=2" in u for u in pedidas)
+
+
+def test_pilar_ignora_anuncio_de_venda_em_busca_de_aluguel():
+    html = (PILAR / "comprar_pagina1.html").read_text(encoding="utf-8")
+    assert app.extract_listings(html, "https://www.pilarhomes.com.br/", "alugar", "Pilar Homes") == []
