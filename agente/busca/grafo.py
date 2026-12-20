@@ -6,7 +6,7 @@ import random
 import time
 
 from agente.busca.coleta import ensure_fin, run_collectors
-from agente.busca.filtros import TIPO_QUERY, brl, canon_tipo, first_price, is_listing_url, main_tipo, norm, ok_price, reject_reason
+from agente.busca.filtros import TIPO_QUERY, brl, canon_tipo, find_vagas, first_price, is_listing_url, main_tipo, norm, ok_price, reject_reason
 from agente.busca.web import fetch_meta, first_area, search_web, site_name
 from agente.config import AREA_TOL_DOWN, PRICE_TOL, SITES, SITE_PATH
 from agente.infra import CACHE, cached, hint
@@ -260,6 +260,8 @@ def n_rank(s):
         else:
             c["preco"] = ok_price(first_price(text) or c.get("preco"), p["finalidade"])
             c["area"] = first_area(text) or c.get("area")
+        if c.get("vagas") is None:
+            c["vagas"] = find_vagas(text)
         why = reject_reason(c, p)
         if why:
             s["dropped"].append({"url": c["url"], "motivo": why})
@@ -306,6 +308,8 @@ def n_enrich(s):
                 c["preco_origem"] = "busca"
             c["area"] = c.get("area") or meta.get("area")
             c["trecho"] = (c["trecho"] + " " + meta.get("desc", ""))[:500]
+            if c.get("vagas") is None:
+                c["vagas"] = meta.get("vagas") or find_vagas(c["trecho"])
     keep = []
     for c in s["cands"]:  # reaplica os filtros com os dados novos (área/preço lidos da página)
         why = reject_reason(c, p, final=True)
@@ -343,7 +347,7 @@ def n_select(s):
                 "preco_detectado": c.get("preco"), "area_detectada": c.get("area"),
                 "tipo_detectado": main_tipo(set(c.get("tipos", []))), "verificado": bool(c.get("verificado")),
                 "do_portal": bool(c.get("direto")), "quartos": c.get("quartos"),
-                "estado_estimado": (c.get("estado") or {}).get("estado") if (c.get("estado") or {}).get("confianca") != "baixa" else None,
+                "vagas": c.get("vagas"), "estado_estimado": (c.get("estado") or {}).get("estado") if (c.get("estado") or {}).get("confianca") != "baixa" else None,
                 "reforma_estimada": c.get("reforma_estimada"), "parecido_com_carrinho": c.get("similaridade")}
                for i, c in enumerate(pool)]
     crit = {k: v for k, v in p.items() if not k.startswith("_")}
@@ -355,7 +359,7 @@ def n_select(s):
             "Os candidatos já vêm ordenados pelo ranking (estado do imóvel e parecença com o carrinho incluídos); "
             "em caso de dúvida, prefira imóveis em melhor estado e com parecido_com_carrinho alto, e cite isso no motivo.\n"
             f"Candidatos: {json.dumps(compact, ensure_ascii=False)}\n\n"
-            'Formato: {"opcoes":[{"id":int,"titulo":str,"preco":number|null,"area_m2":number|null,"quartos":number|null,'
+            'Formato: {"opcoes":[{"id":int,"titulo":str,"preco":number|null,"area_m2":number|null,"quartos":number|null,"vagas":number|null,'
             '"aderencia":0-100,"motivo":"1-2 frases","alertas":["divergências com o pedido"]}]} ordenado por aderência.')
     data = parse_json(llm(s, "select", system, user, max_tokens=4000, as_json=True))
     out = []
@@ -368,7 +372,9 @@ def n_select(s):
         preco = c.get("preco") or ok_price(num(o.get("preco")), p["finalidade"])
         if area and area < min_area:
             continue
-        out.append({**o, "preco": preco, "area_m2": area, "url": c.get("url_final") or c["url"], "fonte": c["fonte"],
+        quartos = c.get("quartos") if c.get("quartos") is not None else num(o.get("quartos"))
+        vagas = c.get("vagas") if c.get("vagas") is not None else num(o.get("vagas"))
+        out.append({**o, "preco": preco, "area_m2": area, "quartos": quartos, "vagas": vagas, "url": c.get("url_final") or c["url"], "fonte": c["fonte"],
                     "trecho": c.get("trecho", "")[:500], "verificado": bool(c.get("verificado")),
                     "preco_origem": c.get("preco_origem", ""), "preco_busca": c.get("preco_busca"),
                     "tipo_detectado": main_tipo(set(c.get("tipos", []))), "tipo_flag": c.get("tipo_flag", ""),

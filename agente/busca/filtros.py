@@ -26,6 +26,20 @@ def prices(text):
     return out
 
 
+VAGAS_RE = re.compile(r"(\d{1,2})\s*(?:vagas?|vg\.?|garagens?)\b(?!\s*de\s*(?:visita|moto))", re.I)
+VAGAS_EXT = {"uma": 1, "duas": 2, "dois": 2, "tres": 3, "três": 3, "quatro": 4, "cinco": 5}
+VAGAS_EXT_RE = re.compile(r"\b(uma|duas|dois|tr[eê]s|quatro|cinco)\s+vagas?\b", re.I)
+
+
+def find_vagas(text):
+    """Nº de vagas de garagem citado no texto ("2 vagas", "1 vaga", "duas vagas"), ou None."""
+    m = VAGAS_RE.search(text or "")
+    if m and int(m.group(1)) <= 20:
+        return int(m.group(1))
+    m = VAGAS_EXT_RE.search(text or "")
+    return VAGAS_EXT[m.group(1).lower()] if m else None
+
+
 def first_price(text):
     pr = prices(text)
     return pr[0] if pr else None

@@ -8,7 +8,7 @@ import time
 from urllib.parse import urljoin
 from urllib.parse import urlparse
 
-from agente.busca.filtros import first_price, is_listing_url, norm
+from agente.busca.filtros import find_vagas, first_price, is_listing_url, norm
 from agente.busca.web import BLOCKED_HINTS, first_area, http_get
 from agente.config import APIFY_DEFAULT_INPUT, AREA_TOL_DOWN, CITY_UF, GLUE_COLLECTORS, GLUE_TIPOS, PRICE_TOL, SITES, UA, UF_NAMES
 from agente.infra import CACHE, cached, secret
@@ -60,7 +60,7 @@ def _num(v):
 
 URL_KEYS = ("url", "link", "href", "canonicalUrl", "permalink", "listingUrl", "detailUrl", "urlImovel")
 RENT_KEYS = ("rentPrice", "rent", "aluguel", "valorAluguel", "monthlyRent", "rentValue")
-SALE_KEYS = ("salePrice", "valorVenda", "sellPrice")
+SALE_KEYS = ("salePrice", "valorVenda", "sellPrice", "askingPrice")
 ANY_PRICE_KEYS = ("price", "preco", "valor", "listingPrice", "totalPrice")
 AREA_KEYS = ("usableAreas", "usableArea", "area", "areaUtil", "area_util", "privateArea", "livingArea", "totalArea",
              "totalAreas", "areaM2", "m2", "floorSize")
@@ -68,6 +68,7 @@ TITLE_KEYS = ("title", "name", "titulo", "headline")
 TYPE_KEYS = ("type", "unitTypes", "propertyType", "tipo", "houseType")
 HOOD_KEYS = ("neighbourhood", "neighborhood", "bairro", "regionName")
 CITY_KEYS = ("city", "cidade", "addressLocality")
+VAGAS_KEYS = ("parkingSpaces", "parkingSpots", "parkingSpace", "garageSpaces", "garages", "vagas", "vagasGaragem", "garagem")
 
 
 def listing_from_dict(d, base, fin, site):
@@ -106,13 +107,17 @@ def listing_from_dict(d, base, fin, site):
     addr = d.get("address") if isinstance(d.get("address"), dict) else d
     hood, city = _first(addr, HOOD_KEYS) or _first(d, HOOD_KEYS), _first(addr, CITY_KEYS) or _first(d, CITY_KEYS)
     quartos = _num(_first(d, ("bedrooms", "quartos", "dormitorios", "rooms")))
+    vagas = _num(_first(d, VAGAS_KEYS))
+    if vagas is None or not 0 <= vagas <= 20:  # ex.: Chaves na Mão só cita as vagas no título/descrição
+        vagas = find_vagas(" ".join(str(d.get(k) or "") for k in ("title", "name", "description", "descricao")))
     ano = _num(_first(d, ("yearBuilt", "constructionYear", "buildYear", "anoConstrucao", "ano_construcao")))
     idade = max(date.today().year - ano, 0) if ano and 1900 <= ano <= date.today().year + 4 else None
     label = " ".join(x for x in (tipo.capitalize() if tipo else "Imóvel", f"{area} m²" if area else "",
                                  f"em {hood}" if hood else "") if x)
     return {"url": url, "fonte": site, "titulo": (title or label)[:160],
-            "trecho": f"{tipo} {label}. {hood or ''}, {city or ''}. {quartos or ''} quartos"[:350],
-            "preco": price, "area": area, "quartos": quartos, "cidade_item": str(city or ""), "bairro_item": str(hood or ""), "idade": idade}
+            "trecho": (f"{tipo} {label}. {hood or ''}, {city or ''}. {quartos or ''} quartos"
+                      + (f", {vagas} vaga{'s' if vagas != 1 else ''}" if vagas is not None else ""))[:350],
+            "preco": price, "area": area, "quartos": quartos, "vagas": vagas, "cidade_item": str(city or ""), "bairro_item": str(hood or ""), "idade": idade}
 
 
 def _walk_json(obj, found, budget):
@@ -130,6 +135,41 @@ def _walk_json(obj, found, budget):
                 _walk_json(v, found, budget)
 
 
+_NUXT_REFS = ("Reactive", "ShallowReactive", "Ref", "ShallowRef", "EmptyRef")
+
+
+def nuxt_payload(html, max_depth=4):
+    """Decodifica o __NUXT_DATA__ (formato devalue: lista plana com referências por índice) de sites Nuxt, como o Pilar Homes.
+    Devolve os objetos de anúncio (têm askingPrice/rentPrice e commercialId) já com os campos aninhados resolvidos."""
+    m = re.search(r'<script[^>]*id="__NUXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+    if not m:
+        return []
+    try:
+        arr = json.loads(m.group(1))
+    except ValueError:
+        return []
+
+    def res(i, depth=0):
+        v = arr[i]
+        if depth > max_depth:
+            return None
+        if isinstance(v, dict):
+            return {k: res(x, depth + 1) if isinstance(x, int) and not isinstance(x, bool) else x for k, x in v.items()}
+        if isinstance(v, list):
+            if len(v) == 2 and v[0] in _NUXT_REFS and isinstance(v[1], int):
+                return res(v[1], depth + 1)
+            return [res(x, depth + 1) if isinstance(x, int) and not isinstance(x, bool) else x for x in v]
+        return v
+
+    out = []
+    for i, v in enumerate(arr):
+        if isinstance(v, dict) and "commercialId" in v and ("askingPrice" in v or "rentPrice" in v):
+            d = res(i)
+            if isinstance(d, dict):
+                out.append(d)
+    return out
+
+
 def extract_listings(html, base, fin, site):
     """Extrai anúncios de uma página de busca: JSON-LD > dados JSON embutidos (Next.js etc.) > links da página."""
     out = {}
@@ -137,7 +177,18 @@ def extract_listings(html, base, fin, site):
     blobs += re.findall(r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S | re.I)
     blobs += re.findall(r'window\.__(?:INITIAL_STATE|PRELOADED_STATE|NUXT|APOLLO_STATE)__\s*=\s*(\{.*?\});?\s*</script>',
                         html, re.S)
-    for b in blobs:
+    nuxt = nuxt_payload(html)
+    for d in nuxt:  # Pilar Homes: anúncios com url = /imovel/<commercialId>/<slug>
+        if not d.get("rentPrice" if fin == "alugar" else "askingPrice"):
+            continue  # o Pilar devolve os mesmos anúncios de venda na URL de aluguel: ignora o que não é da finalidade
+        ad = d.get("ad") if isinstance(d.get("ad"), dict) else {}
+        d = {**d, "url": f"/imovel/{d['commercialId']}/{d.get('slug') or ''}".rstrip("/"), "title": ad.get("title"),
+             "bairro": d.get("region"), "city": d.get("city"), "description": ad.get("description")}
+        it = listing_from_dict(d, base, fin, site)
+        if it:
+            it["tipo"] = str((d.get("propertyType") or {}).get("name") or "").lower()
+            out[it["url"]] = it
+    for b in ([] if nuxt else blobs):  # com payload Nuxt, o JSON-LD só repete (ou mistura) os mesmos anúncios
         try:
             data = json.loads(b)
         except ValueError:
@@ -148,7 +199,7 @@ def extract_listings(html, base, fin, site):
             it = listing_from_dict(d, base, fin, site)
             if it and (it["url"] not in out or (it["preco"] and not out[it["url"]]["preco"])):
                 out[it["url"]] = it
-    if len(out) < 3:  # sem dados estruturados: lê os links de anúncio e o texto ao redor
+    if len(out) < 3 and not nuxt:  # sem dados estruturados: lê os links de anúncio e o texto ao redor
         for m in re.finditer(r'<a\b[^>]*href="([^"#]+)"[^>]*>(.*?)</a>', html, re.S | re.I):
             url = urljoin(base, m.group(1))
             if url in out or not is_listing_url(url) or urlparse(url).netloc.replace("www.", "") not in base:
@@ -162,11 +213,36 @@ def extract_listings(html, base, fin, site):
                 title += f" · {ar} m²"
             if pr or ar:
                 out[url] = {"url": url, "fonte": site, "titulo": title[:120], "trecho": ctx, "preco": pr, "area": ar,
-                            "quartos": None, "cidade_item": ""}
+                            "quartos": None, "vagas": find_vagas(ctx), "cidade_item": ""}
     return list(out.values())
 
 
+PAGINACAO = {"Pilar Homes": ("page", 4)}  # parâmetro de página e nº de páginas (12 anúncios por página no Pilar)
+
+
 def collect_page(site, tmpl, ctx, fin):
+    items, where = _collect_page1(site, tmpl, ctx, fin)
+    if items and site in PAGINACAO:
+        param, n = PAGINACAO[site]
+        base = where.split(" [")[0]
+        seen = {i["url"] for i in items}
+        for pg in range(2, n + 1):
+            try:
+                r = http_get(base + ("&" if "?" in base else "?") + f"{param}={pg}")
+                if r.status_code >= 400:
+                    break
+                novos = [i for i in extract_listings(r.text[:3_000_000], str(r.url), fin, site) if i["url"] not in seen]
+            except Exception:
+                break
+            if not novos:
+                break
+            seen.update(i["url"] for i in novos)
+            items += novos
+        where += f" [{n} págs. máx.; {len(items)} anúncios]"
+    return items, where
+
+
+def _collect_page1(site, tmpl, ctx, fin):
     if site in ("QuintoAndar", "Pilar Homes") and "{tipo_path}" not in tmpl:
         tmpl += "{tipo_path}"
     tries = [tmpl]
@@ -221,11 +297,11 @@ def collect_glue(site, ctx, fin):
 
     out, seen, note = [], set(), "filtrado"
     for pg in range(GLUE_PAGES):
-        params = {**base, **filt, "from": len(seen)}
+        params = {**base, **filt, "from": pg * base["size"]}
         r = get(params)
         if r.status_code in (400, 422) and filt:  # filtro não aceito: tenta sem ele
             filt, note = {}, "sem filtros (API recusou)"
-            r = get({**base, "from": len(seen)})
+            r = get({**base, "from": pg * base["size"]})
         if r.status_code >= 400:
             if pg:
                 break
@@ -294,7 +370,7 @@ def run_collectors(p, sites, cfg):
     def run(job):
         site, metodo, fn = job
         t0 = time.perf_counter()
-        key = f"coll2:{site}:{metodo}:{json.dumps(dict(ctx), sort_keys=True, ensure_ascii=False)}"
+        key = f"coll3:{site}:{metodo}:{json.dumps(dict(ctx), sort_keys=True, ensure_ascii=False)}"
         try:
             res, hit = cached(key, fn)
             items, where = res[0], res[1]
