@@ -188,7 +188,7 @@ def extract_listings(html, base, fin, site):
         if it:
             it["tipo"] = str((d.get("propertyType") or {}).get("name") or "").lower()
             out[it["url"]] = it
-    for b in blobs:
+    for b in ([] if nuxt else blobs):  # com payload Nuxt, o JSON-LD só repete (ou mistura) os mesmos anúncios
         try:
             data = json.loads(b)
         except ValueError:
