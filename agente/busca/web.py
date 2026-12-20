@@ -6,7 +6,7 @@ import requests
 import time
 from urllib.parse import urlparse
 
-from agente.busca.filtros import AREA_RE, first_price, is_listing_url, norm
+from agente.busca.filtros import AREA_RE, find_vagas, first_price, is_listing_url, norm
 from agente.config import SITES, UA
 from agente.infra import secret
 
@@ -234,6 +234,8 @@ def fetch_meta(url):
                 ar = int(m.group(1))
                 break
     out["area"] = ar or first_area(body)
+    m = re.search(r'"(?:parkingSpaces|parkingSpots|garageSpaces)"\s*:\s*\[?\s*(\d{1,2})\b', html)
+    out["vagas"] = int(m.group(1)) if m else (find_vagas(head) if find_vagas(head) is not None else find_vagas(body))
     return out
 
 

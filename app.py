@@ -203,7 +203,7 @@ def toggle_cart(k, o):
     if ss.get(k):
         if all(c["url"] != o["url"] for c in ss.cart):
             pf = ss.profile
-            item = {f: o.get(f) for f in ("titulo", "fonte", "preco", "area_m2", "quartos", "aderencia", "motivo", "url",
+            item = {f: o.get(f) for f in ("titulo", "fonte", "preco", "area_m2", "quartos", "vagas", "aderencia", "motivo", "url",
                                           "tipo_detectado", "tipo_flag", "verificado", "preco_origem", "preco_busca", "trecho",
                                           "bairro", "reforma_estimada", "estado")}
             item["bairro"] = item["bairro"] or pf.get("bairro")
@@ -588,7 +588,7 @@ with right:
                     pr, ar = c.get("preco"), c.get("area_m2")
                     rows.append({"Imóvel": c["titulo"], "Site": c["fonte"], "Tipo": c.get("tipo_detectado") or "—",
                                  "Preço": pr, "Área (m²)": ar, "R$/m²": round(pr / ar) if pr and ar else None,
-                                 "Quartos": c.get("quartos"), "Aderência": c.get("aderencia"), "Busca": c.get("busca"),
+                                 "Quartos": c.get("quartos"), "Vagas": c.get("vagas"), "Aderência": c.get("aderencia"), "Busca": c.get("busca"),
                                  "Salvo em": c.get("salvo_em"), "Link": c["url"]})
                 df = pd.DataFrame(rows)
                 esc = lambda t: htmllib.escape(str(t)[:38])

@@ -24,7 +24,7 @@ def card_html(i, o, fin):
     e = lambda x: htmllib.escape(str(x), quote=True)
     area = o.get("area_m2")
     score = min(max(int(o.get("aderencia") or 0), 0), 100)
-    quartos = o.get("quartos")
+    quartos, vagas = o.get("quartos"), o.get("vagas")
     parts = [
         '<div class="card"><div class="card-top">',
         f'<div class="rank">{i}</div><h4>{e(o.get("titulo") or "Imóvel")}</h4>',
@@ -36,6 +36,8 @@ def card_html(i, o, fin):
         + (f"{area}<small>m²</small>" if area else '<span class="muted">Não confirmada</span>') + "</div></div>",
         '<div class="stat"><div class="lbl">Quartos</div><div class="val">'
         + (f"{int(quartos)}" if quartos else '<span class="muted">—</span>') + "</div></div>",
+        '<div class="stat"><div class="lbl">Vagas</div><div class="val">'
+        + (f"{int(vagas)}" if vagas is not None else '<span class="muted">—</span>') + "</div></div>",
         "</div>",
         f'<div class="score">Aderência ao pedido · <b>{score}%</b></div><div class="bar"><i style="width:{score}%"></i></div>',
         f'<div class="why">{e(o.get("motivo", ""))}</div>',

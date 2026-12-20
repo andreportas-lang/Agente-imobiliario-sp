@@ -8,7 +8,7 @@ import time
 from urllib.parse import urljoin
 from urllib.parse import urlparse
 
-from agente.busca.filtros import first_price, is_listing_url, norm
+from agente.busca.filtros import find_vagas, first_price, is_listing_url, norm
 from agente.busca.web import BLOCKED_HINTS, first_area, http_get
 from agente.config import APIFY_DEFAULT_INPUT, AREA_TOL_DOWN, CITY_UF, GLUE_COLLECTORS, GLUE_TIPOS, PRICE_TOL, SITES, UA, UF_NAMES
 from agente.infra import CACHE, cached, secret
@@ -68,6 +68,7 @@ TITLE_KEYS = ("title", "name", "titulo", "headline")
 TYPE_KEYS = ("type", "unitTypes", "propertyType", "tipo", "houseType")
 HOOD_KEYS = ("neighbourhood", "neighborhood", "bairro", "regionName")
 CITY_KEYS = ("city", "cidade", "addressLocality")
+VAGAS_KEYS = ("parkingSpaces", "parkingSpots", "parkingSpace", "garageSpaces", "garages", "vagas", "vagasGaragem", "garagem")
 
 
 def listing_from_dict(d, base, fin, site):
@@ -106,13 +107,17 @@ def listing_from_dict(d, base, fin, site):
     addr = d.get("address") if isinstance(d.get("address"), dict) else d
     hood, city = _first(addr, HOOD_KEYS) or _first(d, HOOD_KEYS), _first(addr, CITY_KEYS) or _first(d, CITY_KEYS)
     quartos = _num(_first(d, ("bedrooms", "quartos", "dormitorios", "rooms")))
+    vagas = _num(_first(d, VAGAS_KEYS))
+    if vagas is None or not 0 <= vagas <= 20:  # ex.: Chaves na Mão só cita as vagas no título/descrição
+        vagas = find_vagas(" ".join(str(d.get(k) or "") for k in ("title", "name", "description", "descricao")))
     ano = _num(_first(d, ("yearBuilt", "constructionYear", "buildYear", "anoConstrucao", "ano_construcao")))
     idade = max(date.today().year - ano, 0) if ano and 1900 <= ano <= date.today().year + 4 else None
     label = " ".join(x for x in (tipo.capitalize() if tipo else "Imóvel", f"{area} m²" if area else "",
                                  f"em {hood}" if hood else "") if x)
     return {"url": url, "fonte": site, "titulo": (title or label)[:160],
-            "trecho": f"{tipo} {label}. {hood or ''}, {city or ''}. {quartos or ''} quartos"[:350],
-            "preco": price, "area": area, "quartos": quartos, "cidade_item": str(city or ""), "bairro_item": str(hood or ""), "idade": idade}
+            "trecho": (f"{tipo} {label}. {hood or ''}, {city or ''}. {quartos or ''} quartos"
+                      + (f", {vagas} vaga{'s' if vagas != 1 else ''}" if vagas is not None else ""))[:350],
+            "preco": price, "area": area, "quartos": quartos, "vagas": vagas, "cidade_item": str(city or ""), "bairro_item": str(hood or ""), "idade": idade}
 
 
 def _walk_json(obj, found, budget):
@@ -162,7 +167,7 @@ def extract_listings(html, base, fin, site):
                 title += f" · {ar} m²"
             if pr or ar:
                 out[url] = {"url": url, "fonte": site, "titulo": title[:120], "trecho": ctx, "preco": pr, "area": ar,
-                            "quartos": None, "cidade_item": ""}
+                            "quartos": None, "vagas": find_vagas(ctx), "cidade_item": ""}
     return list(out.values())
 
 
@@ -221,11 +226,11 @@ def collect_glue(site, ctx, fin):
 
     out, seen, note = [], set(), "filtrado"
     for pg in range(GLUE_PAGES):
-        params = {**base, **filt, "from": len(seen)}
+        params = {**base, **filt, "from": pg * base["size"]}
         r = get(params)
         if r.status_code in (400, 422) and filt:  # filtro não aceito: tenta sem ele
             filt, note = {}, "sem filtros (API recusou)"
-            r = get({**base, "from": len(seen)})
+            r = get({**base, "from": pg * base["size"]})
         if r.status_code >= 400:
             if pg:
                 break
