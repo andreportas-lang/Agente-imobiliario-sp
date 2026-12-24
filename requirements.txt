@@ -1,4 +1,4 @@
-streamlit>=1.54.0    # versões mínimas = primeiras sem falhas de segurança conhecidas
+streamlit>=1.69.0    # versão testada com a interface (rolagem automática da conversa, navegação no topo)
 openai>=1.50
 anthropic>=0.40
 requests>=2.33.0

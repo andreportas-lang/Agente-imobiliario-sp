@@ -77,6 +77,6 @@ def test_pronto_para_morar_e_idade():
 
 def test_perguntas():
     qs = sugestoes(P, cart=[{"url": "x"}], top3=[{}])
-    assert len(qs) == 3 and "carrinho" in qs[0]["pergunta"]
+    assert len(qs) == 3 and "salvou" in qs[0]["pergunta"]
     depois = sugestoes({**P, "reforma": "sim", "idade_max": 10, "referencias": ["x"], "vagas": 1, "quartos": 2}, [], [{}])
     assert depois == [] and sugestoes({}, [], []) == []

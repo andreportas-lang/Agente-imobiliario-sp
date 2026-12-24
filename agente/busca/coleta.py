@@ -1,6 +1,7 @@
 """Coletores diretos: páginas de busca dos portais, API glue e Apify."""
 import concurrent.futures as cf
 from datetime import date
+import html as htmllib
 import json
 import re
 import requests
@@ -12,7 +13,7 @@ from agente.busca.filtros import find_vagas, first_price, is_listing_url, norm
 from agente.busca.web import BLOCKED_HINTS, first_area, http_get
 from agente.config import APIFY_DEFAULT_INPUT, AREA_TOL_DOWN, CITY_UF, GLUE_COLLECTORS, GLUE_TIPOS, PRICE_TOL, SITES, UA, UF_NAMES
 from agente.infra import CACHE, cached, secret
-from agente.seguranca import preencher, redigir
+from agente.seguranca import foto_segura, preencher, redigir
 from agente.titulos import find_endereco, montar_titulo
 
 
@@ -60,6 +61,7 @@ def _num(v):
         return None
 
 
+FOTO_MODELO = {"description": "foto", "action": "fit-in", "width": "614", "height": "460"}  # modelo de URL da API glue
 URL_KEYS = ("url", "link", "href", "canonicalUrl", "permalink", "listingUrl", "detailUrl", "urlImovel")
 RENT_KEYS = ("rentPrice", "rent", "aluguel", "valorAluguel", "monthlyRent", "rentValue")
 SALE_KEYS = ("salePrice", "valorVenda", "sellPrice", "askingPrice")
@@ -86,6 +88,45 @@ def _coord(d, addr):
             if -35 <= lat <= 6 and -75 <= lon <= -30:  # dentro do Brasil
                 return lat, lon
     return None
+
+
+def _foto(d, base):
+    """URL da 1ª foto do anúncio ("" se o portal não informa). Glue: medias, com modelo de URL; Pilar: images."""
+    for k in ("medias", "thumbnailUrl", "image", "images", "photos"):
+        v = d.get(k)
+        for x in v if isinstance(v, list) else [v]:
+            if isinstance(x, dict):
+                if x.get("type") not in (None, "IMAGE", "ImageObject"):
+                    continue  # vídeo ou tour virtual
+                x = x.get("url") or x.get("contentUrl") or x.get("watermarkUrl")
+            if isinstance(x, str) and x:
+                if "quintoandar.com.br" in base:  # às vezes vem só o nome do arquivo; "med" é nítida no cartão
+                    x = re.sub(r"^(?:https://www\.quintoandar\.com\.br/img/sml/)?(?=[^/]+$)", "https://www.quintoandar.com.br/img/med/", x)
+                foto = foto_segura(urljoin(base, preencher(x, FOTO_MODELO)))
+                if foto:
+                    return foto
+    return ""
+
+
+def _fotos_dos_links(html, base):
+    """{url do anúncio: 1ª foto dentro do link}, para portais que só trazem a foto no HTML (Loft, Chaves na Mão)."""
+    out = {}
+    for m in re.finditer(r'<a\b[^>]*href="([^"#]+)"[^>]*>(.*?)</a>', html, re.S | re.I):
+        img = re.search(r'<img\b[^>]*\bsrc="([^"]+)"', m.group(2), re.I)
+        if img:
+            foto = foto_segura(urljoin(base, htmllib.unescape(img.group(1))))
+            if foto:
+                out.setdefault(urljoin(base, m.group(1)), foto)
+    return out
+
+
+def _foto_pelo_codigo(html, url):
+    """Foto citada em outro ponto da página com o código do anúncio no caminho (cartões que a Loft carrega depois)."""
+    codigo = urlparse(url).path.rstrip("/").rsplit("/", 1)[-1]
+    if not re.fullmatch(r"\w{6,20}", codigo):
+        return ""
+    m = re.search(rf'https://[^"\'\s\\<>]+/{codigo}/[^"\'\s\\<>]+\.(?:jpe?g|webp|png)', html)
+    return foto_segura(m.group(0)) if m else ""
 
 
 def _endereco(d, addr):
@@ -147,7 +188,7 @@ def listing_from_dict(d, base, fin, site):
             "trecho": (f"{tipo} {label}. {hood or ''}, {city or ''}. {quartos or ''} quartos"
                       + (f", {vagas} vaga{'s' if vagas != 1 else ''}" if vagas is not None else ""))[:350],
             "preco": price, "area": area, "quartos": quartos, "vagas": vagas, "cidade_item": str(city or ""), "bairro_item": str(hood or ""), "idade": idade,
-            "endereco": _endereco(d, local_addr), "coord": _coord(local, local_addr)}
+            "endereco": _endereco(d, local_addr), "coord": _coord(local, local_addr), "foto": _foto(local, base)}
 
 
 def _walk_json(obj, found, budget):
@@ -232,7 +273,7 @@ def extract_listings(html, base, fin, site):
             antigo = out.get(it["url"])
             if not antigo or (it["preco"] and not antigo["preco"]):
                 out[it["url"]], antigo, it = it, it, antigo or {}
-            for k in ("endereco", "coord"):  # o mesmo anúncio aparece em vários blocos: junta o endereço
+            for k in ("endereco", "coord", "foto"):  # o mesmo anúncio aparece em vários blocos: junta os dados
                 if not antigo.get(k) and it.get(k):
                     antigo[k] = it[k]
     if len(out) < 3 and not nuxt:  # sem dados estruturados: lê os links de anúncio e o texto ao redor
@@ -259,6 +300,10 @@ def extract_listings(html, base, fin, site):
                 if len(inner) > 90 or len(inner) < 8:  # texto do cartão inteiro não é nome: monta um
                     it["titulo"] = montar_titulo({**it, "titulo": ""})
                 out[url] = it
+    if any(not it.get("foto") for it in out.values()):
+        fotos = _fotos_dos_links(html, base)
+        for url, it in out.items():
+            it["foto"] = it.get("foto") or fotos.get(url, "") or _foto_pelo_codigo(html, url)
     return list(out.values())
 
 
@@ -358,6 +403,7 @@ def collect_glue(site, ctx, fin):
             href = (row.get("link") or {}).get("href")
             if href:
                 L["url"] = href
+            L.setdefault("medias", row.get("medias"))
             it = listing_from_dict(L, f"https://{dom}", fin, site)
             if it and it["url"] not in seen:
                 seen.add(it["url"])
@@ -419,18 +465,18 @@ def run_collectors(p, sites, cfg):
     def run(job):
         site, metodo, fn = job
         t0 = time.perf_counter()
-        key = f"coll3:{site}:{metodo}:{json.dumps(dict(ctx), sort_keys=True, ensure_ascii=False)}"
+        key = f"coll4:{site}:{metodo}:{json.dumps(dict(ctx), sort_keys=True, ensure_ascii=False)}"
         try:
             res, hit = cached(key, fn)
             items, where = res[0], res[1]
             billed = res[2] if len(res) > 2 and not hit else 0
             if not items:
                 CACHE.pop(key, None)
-            return items, {"site": site, "método": metodo, "status": "✅ ok" if items else "⚠️ 0 anúncios",
+            return items, {"site": site, "método": metodo, "status": "ok" if items else "0 anúncios",
                            "anúncios": len(items), "cache": hit, "ms": round((time.perf_counter() - t0) * 1000),
                            "erro": "", "url": where}, billed
         except Exception as e:
-            return [], {"site": site, "método": metodo, "status": "❌ falhou", "anúncios": 0, "cache": False,
+            return [], {"site": site, "método": metodo, "status": "falhou", "anúncios": 0, "cache": False,
                         "ms": round((time.perf_counter() - t0) * 1000), "erro": f"{type(e).__name__}: {redigir(e)[:120]}",
                         "url": ""}, 0
 

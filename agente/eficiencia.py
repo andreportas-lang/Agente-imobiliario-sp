@@ -1,4 +1,4 @@
-"""Custo e tempo de cada consulta (aba Eficiência)."""
+"""Custo e tempo de cada consulta (Ajustes > Custos)."""
 import time
 
 from agente.config import APIFY_PRICE_1K, SEARCH_FEE

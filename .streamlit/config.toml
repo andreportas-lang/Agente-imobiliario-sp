@@ -1,0 +1,14 @@
+[theme]
+base = "light"
+primaryColor = "#0F5450"
+backgroundColor = "#F4F7F6"
+secondaryBackgroundColor = "#E8F1EF"
+textColor = "#17211F"
+linkColor = "#0F5450"
+borderColor = "#CBD5D2"
+baseRadius = "8px"
+font = "Figtree:https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap"
+headingFont = "Figtree:https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap"
+
+[client]
+toolbarMode = "minimal"

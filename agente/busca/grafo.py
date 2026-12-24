@@ -18,7 +18,7 @@ from agente.seguranca import redigir
 from agente.titulos import titulo_limpo
 
 
-JA_NO_CARRINHO, JA_DESCARTADO = "já está no carrinho", "descartado por você"
+JA_NO_CARRINHO, JA_DESCARTADO = "já está nos salvos", "descartado por você"
 
 
 def motivo_oculto(s, url):
@@ -95,7 +95,7 @@ def n_ask(s):
 
 
 def n_answer(s):
-    ctx = json.dumps(s["top3"], ensure_ascii=False)[:4000]
+    ctx = json.dumps([{k: v for k, v in o.items() if k != "foto"} for o in s["top3"]], ensure_ascii=False)[:4000]
     hist = "\n".join(f"{m['role']}: {m['content'][:400]}" for m in s["history"][-6:])
     system = ("Você é um corretor de imóveis prestativo. Responda em português, curto e direto, usando apenas as "
               "opções fornecidas. Se faltar informação, diga que precisa confirmar no anúncio.")
@@ -329,7 +329,7 @@ def n_enrich(s):
 
     def one(c):
         try:
-            meta, _ = cached("meta4:" + c["url"], lambda: fetch_meta(c["url"]))
+            meta, _ = cached("meta5:" + c["url"], lambda: fetch_meta(c["url"]))
             return c, meta
         except Exception as e:
             return c, {"erro": redigir(e)[:80], "vivo": None}
@@ -351,6 +351,7 @@ def n_enrich(s):
             elif c.get("preco"):
                 c["preco_origem"] = "busca"
             c["area"] = c.get("area") or meta.get("area")
+            c["foto"] = c.get("foto") or meta.get("foto") or ""
             c["trecho"] = (c["trecho"] + " " + meta.get("desc", ""))[:500]
             if c.get("vagas") is None:
                 c["vagas"] = meta.get("vagas") or find_vagas(c["trecho"])
@@ -425,7 +426,7 @@ def n_select(s):
         quartos = c.get("quartos") if c.get("quartos") is not None else num(o.get("quartos"))
         vagas = c.get("vagas") if c.get("vagas") is not None else num(o.get("vagas"))
         titulo = titulo_limpo({**c, "area": area, "bairro": c.get("bairro_item") or p.get("bairro")})
-        out.append({**o, "titulo": titulo, "endereco": c.get("endereco", ""), "proximidade": c.get("proximidade") or [],
+        out.append({**o, "titulo": titulo, "foto": c.get("foto") or "", "endereco": c.get("endereco", ""), "proximidade": c.get("proximidade") or [],
                     "preco": preco, "area_m2": area, "quartos": quartos, "vagas": vagas, "url": c.get("url_final") or c["url"], "fonte": c["fonte"],
                     "trecho": c.get("trecho", "")[:500], "verificado": bool(c.get("verificado")),
                     "preco_origem": c.get("preco_origem", ""), "preco_busca": c.get("preco_busca"),
@@ -451,17 +452,17 @@ def unverified_note(s):
     nv = sum(1 for d in s["dropped"] if d["motivo"].startswith("não confirmado no ar"))
     if not nv:
         return ""
-    return (f"\n\nℹ️ {nv} anúncio(s) foram omitidos porque não consegui confirmar que ainda estão no ar (o site bloqueou a "
-            "verificação). Ative **Mostrar anúncios não verificados** na barra lateral para vê-los.")
+    return (f"\n\n{nv} anúncio(s) foram omitidos porque não consegui confirmar que ainda estão no ar (o site bloqueou a "
+            "verificação). Ative **Mostrar anúncios não verificados** em **Ajustes** para vê-los.")
 
 
 def ocultos_note(s):
     vistos = {chave_anuncio(d["url"]): d["motivo"] for d in s["dropped"] if d["motivo"] in (JA_NO_CARRINHO, JA_DESCARTADO)}
     nc = sum(1 for m in vistos.values() if m == JA_NO_CARRINHO)
     nd = len(vistos) - nc
-    partes = ([f"{nc} que já {'está' if nc == 1 else 'estão'} no carrinho"] if nc else []) + \
+    partes = ([f"{nc} que já {'está' if nc == 1 else 'estão'} nos seus salvos"] if nc else []) + \
              ([f"{nd} que você descartou"] if nd else [])
-    return f"\n\n🙈 Não repeti {' e '.join(partes)}." if partes else ""
+    return f"\n\nNão repeti {' e '.join(partes)}." if partes else ""
 
 
 def referencias_note(s):
@@ -469,11 +470,11 @@ def referencias_note(s):
     if not refs:
         return ""
     if any(x.get("km") is not None for o in s["top3"] for x in o.get("proximidade") or []):
-        nota = (f"\n\n📍 Considerei a proximidade de {', '.join(refs)} (distâncias em linha reta, aproximadas; "
+        nota = (f"\n\nConsiderei a proximidade de {', '.join(refs)} (distâncias em linha reta, aproximadas; "
                 "mapa © OpenStreetMap).")
         faltou = s.get("refs_nao_localizadas")
         return nota + (f" Não localizei no mapa: {', '.join(faltou)}." if faltou else "")
-    return (f"\n\n📍 Não consegui calcular distâncias até {', '.join(refs)} (lugar ou endereço não localizado no mapa); "
+    return (f"\n\nNão consegui calcular distâncias até {', '.join(refs)} (lugar ou endereço não localizado no mapa); "
             "só considerei o que os anúncios citam no texto.")
 
 
@@ -483,19 +484,19 @@ def n_compose(s):
     if n == 0:
         s["reply"] = (f"Não encontrei anúncios específicos com **mínimo de {min_area} m²** e valor até "
                       f"{brl(p['valor_max'])}. Tente ampliar o valor ou o bairro "
-                      "(a aba **Debug** mostra o que foi descartado e por quê).")
+                      "(**Ajustes > Diagnóstico** mostra o que foi descartado e por quê).")
         if s.get("search_errors"):
-            s["reply"] += ("\n\n⚠️ As buscas falharam por timeout/bloqueio do DuckDuckGo (comum em servidores de nuvem). "
+            s["reply"] += ("\n\nAs buscas falharam por timeout/bloqueio do DuckDuckGo (comum em servidores de nuvem). "
                            "Ligue o **fallback de busca nativa da IA**, ou configure `SERPER_API_KEY` ou `BRAVE_API_KEY` nos "
-                           "secrets e escolha esse motor na barra lateral. Use **🔎 Diagnóstico de busca** para ver o que funciona.")
+                           "secrets e escolha esse motor em **Ajustes**. Use **Ajustes > Diagnóstico** para ver o que funciona.")
         s["reply"] += ocultos_note(s) + unverified_note(s)
         return "nenhuma opção"
     s["reply"] = (f"Encontrei **{n} opç{'ão' if n == 1 else 'ões'}**{(' de **' + p['tipo'] + '**') if p.get('tipo') else ''} em **{p['bairro']}/{p['cidade']}** para "
                   f"**{p['finalidade']}**, até {brl(p['valor_max'])} e **no mínimo {min_area} m²** "
-                  f"(pedido: {int(p['area_m2'])} m², tolerância de {AREA_TOL_DOWN} m² abaixo). Detalhes ao lado →")
+                  f"(pedido: {int(p['area_m2'])} m², tolerância de {AREA_TOL_DOWN} m² abaixo).")
     sem_preco = sum(1 for o in s["top3"] if not o.get("preco"))
     if sem_preco:
-        s["reply"] += (f"\n\n💲 **{sem_preco} de {n} sem valor identificado** — muitos portais carregam o preço via "
+        s["reply"] += (f"\n\n**{sem_preco} de {n} sem valor identificado** — muitos portais carregam o preço via "
                        "JavaScript e não consegui lê-lo. Confirme no link do anúncio.")
     if p.get("_finalidade_inferida"):
         s["reply"] += f"\n\n_Assumi **{p['finalidade']}** pelo valor informado; me diga se for o contrário._"
@@ -503,12 +504,12 @@ def n_compose(s):
         s["reply"] += "\n\n_Só achei menos de 3 opções confiáveis, mesmo ampliando a busca._"
     s["reply"] += ocultos_note(s) + unverified_note(s)
     s["reply"] += referencias_note(s)
-    s["reply"] += "\n\n⚠️ Dados vêm de busca pública: confirme preço e disponibilidade no anúncio."
+    s["reply"] += "\n\nDados vêm de busca pública: confirme preço e disponibilidade no anúncio."
     return f"{n} opções, {sem_preco} sem preço"
 
 
 def n_fail(s):
-    s["reply"] = "Tive um problema ao processar seu pedido. Abra a aba **Debug** para ver o erro."
+    s["reply"] = "Tive um problema ao processar seu pedido. Abra **Ajustes > Diagnóstico** para ver o erro."
     return "falha"
 
 

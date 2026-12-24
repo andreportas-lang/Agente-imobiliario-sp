@@ -12,7 +12,7 @@ SITES = {
     "Chaves na Mão": "chavesnamao.com.br",
     "OLX": "olx.com.br",
     "Pilar Homes": "pilarhomes.com.br",
-    "Thura": "thura.com.br",  # domínio não verificado: confirme/edite na barra lateral
+    "Thura": "thura.com.br",  # domínio não verificado: confirme/edite em Ajustes
 }
 DEFAULT_MODELS = {"OpenAI": "gpt-4o-mini", "Claude": "claude-haiku-5-5"}
 MODEL_OPTIONS = {  # modelos oferecidos na lista (há também a opção "Outro" para digitar qualquer ID)
@@ -22,7 +22,7 @@ MODEL_OPTIONS = {  # modelos oferecidos na lista (há também a opção "Outro" 
 OTHER = "Outro (digitar ID)"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 CACHE_TTL = 3600
-# US$ por 1M de tokens (entrada, saída). Confira no site do provedor; dá para ajustar na barra lateral.
+# US$ por 1M de tokens (entrada, saída). Confira no site do provedor; dá para ajustar em Ajustes.
 PRICES = {
     "gpt-4o-mini": (0.15, 0.60),
     "claude-haiku-5-5": (0.10, 0.50),

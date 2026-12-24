@@ -161,7 +161,7 @@ def similaridade_pontos(c, cart, finalidade=None):
     if not item:
         return 0, ""
     pts = round(PONTOS_SIM_MAX * sim)
-    return pts, f"{c['similaridade']}% parecido com “{c['parecido_com'][:40]}” do carrinho ({pts:+d})"
+    return pts, f"{c['similaridade']}% parecido com “{c['parecido_com'][:40]}” dos salvos ({pts:+d})"
 
 
 def pontos_extras(c, profile, cart=None, user_msg=""):
