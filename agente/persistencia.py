@@ -18,6 +18,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 USUARIO = "padrao"
@@ -53,6 +54,14 @@ def _setting(name):
         return None
 
 
+def _com_tls(url):
+    """Exige conexão cifrada com banco remoto, a menos que a URL já defina sslmode."""
+    u = urlparse(url)
+    if u.scheme not in ("postgres", "postgresql") or "sslmode=" in u.query or u.hostname in (None, "localhost", "127.0.0.1", "::1"):
+        return url
+    return url + ("&" if u.query else "?") + "sslmode=require"
+
+
 class _DB:
     """Conexão única, protegida por lock (o Streamlit roda cada sessão numa thread)."""
 
@@ -62,7 +71,7 @@ class _DB:
         if self.pg:
             import psycopg
 
-            self.conn = psycopg.connect(url, autocommit=True)
+            self.conn = psycopg.connect(_com_tls(url), autocommit=True)
             pk = "BIGSERIAL PRIMARY KEY"
         else:
             self.path = Path(path or ROOT / "agente.db")
@@ -71,6 +80,18 @@ class _DB:
             pk = "INTEGER PRIMARY KEY AUTOINCREMENT"
         for ddl in _SCHEMA:
             self.run(ddl.format(pk=pk))
+        if self.pg:
+            self._fechar_api_supabase()
+
+    def _fechar_api_supabase(self):
+        """Liga o RLS nas tabelas do app. Sem ele, o Supabase pode publicá-las na API REST, legíveis com a chave "anon".
+        O app não é afetado: ele é dono das tabelas, e o RLS não se aplica ao dono."""
+        for ddl in _SCHEMA:
+            tabela = ddl.split("IF NOT EXISTS ")[1].split()[0]
+            try:
+                self.run(f"ALTER TABLE {tabela} ENABLE ROW LEVEL SECURITY")
+            except Exception:
+                pass  # tabela criada por outro usuário do banco: só o dono pode mudar
 
     def run(self, sql, args=(), fetch=False):
         if self.pg:
@@ -124,7 +145,10 @@ def reset(url=None, path=None):
 
 
 def backend():
-    d = db()
+    try:
+        d = db()
+    except Exception:  # o erro do driver pode citar trechos da DATABASE_URL: não vai para a tela
+        return "nenhum lugar: o banco não respondeu (confira a DATABASE_URL nos secrets)"
     return "Postgres" if d.pg else f"SQLite ({d.path.name})"
 
 

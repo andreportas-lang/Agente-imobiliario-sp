@@ -2,6 +2,7 @@
 import time
 
 from agente.infra import hint
+from agente.seguranca import redigir
 
 
 class Graph:
@@ -30,8 +31,8 @@ class Graph:
                 nxt = self.edges.get(cur, "END")
                 nxt = nxt(state) if callable(nxt) else nxt
             except Exception as e:  # erro em um nó -> vai para "fail"
-                state["errors"].append(f"[{cur}] {type(e).__name__}: {e}{hint(e)}")
-                note, nxt = f"ERRO: {e}", "fail"
+                state["errors"].append(f"[{cur}] {type(e).__name__}: {redigir(e)}{hint(e)}")
+                note, nxt = f"ERRO: {redigir(e)}", "fail"
                 if cur == "fail":
                     nxt = "END"
             state["trace"].append(

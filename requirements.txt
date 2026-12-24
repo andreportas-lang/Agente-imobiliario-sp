@@ -1,8 +1,8 @@
-streamlit>=1.40
+streamlit>=1.54.0    # versões mínimas = primeiras sem falhas de segurança conhecidas
 openai>=1.50
 anthropic>=0.40
-requests
+requests>=2.33.0
 ddgs
-curl_cffi
+curl_cffi>=0.15.0
 pandas
 psycopg[binary]>=3.1  # só usado se DATABASE_URL (Postgres/Supabase) estiver configurado

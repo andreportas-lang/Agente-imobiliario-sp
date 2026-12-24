@@ -8,6 +8,7 @@ do que cada coletor extraiu. Rode de uma máquina com acesso aos sites:
     python tests/capturar_paginas.py Loft       # só um portal
 """
 import json
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -17,6 +18,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from coletores import CASOS, FIXTURES, GLUE, PAGINAS, app, slug  # noqa: E402
 
 import curl_cffi.requests as creq  # noqa: E402
+
+
+TELEFONE_RE = re.compile(
+    r'(\\?"(?:whatsappNumber|whatsapp|mobile|telephone|phone|phoneNumber|primary)\\?"\s*:\s*\\?")([^"\\]*)'
+    r"|(wa\.me/|tel:|phone=)([+\d%() -]+)|()(\(\d{2}\)\s?9?\d{4}-?\d{4})")
+LISTA_TEL_RE = re.compile(r'(\\?"(?:phones|whatsapp|\w*phone)\\?"\s*:\s*(?:\[|\{\\?"number\\?":\\?"))([^\]}]*)')
+CHAVE_RE = re.compile(r"AIza[\w-]{35}")
+TOKEN_RE = re.compile(r'((?:api_?key|token)\\?"?\s*:\s*\\?")([\w-]{20,})', re.I)
+
+
+def anonimiza(texto):
+    """Tira das páginas gravadas os telefones de corretores e as chaves dos sites (o repositório é público).
+    Mantém o tamanho dos valores para não mudar a estrutura da página."""
+    zera = lambda t: re.sub(r"\d", "0", t)
+    texto = TELEFONE_RE.sub(lambda m: "".join(zera(g) if i % 2 else g for i, g in enumerate(m.groups()) if g), texto)
+    texto = LISTA_TEL_RE.sub(lambda m: m.group(1) + zera(m.group(2)), texto)
+    texto = CHAVE_RE.sub("CHAVE_REMOVIDA", texto)
+    return TOKEN_RE.sub(lambda m: m.group(1) + "REMOVIDO", texto)
 
 
 class Gravador:
@@ -30,7 +49,7 @@ class Gravador:
         ct = (r.headers.get("content-type") or "").lower()
         ext = "json" if "json" in ct else "html"
         arq = f"{self.prefixo}_{len(self.chamadas)}.{ext}"
-        (FIXTURES / arq).write_text(r.text, encoding="utf-8")
+        (FIXTURES / arq).write_text(anonimiza(r.text), encoding="utf-8")
         self.chamadas.append({"url": url, "params": params, "status": r.status_code, "final_url": str(r.url),
                               "content_type": ct, "arquivo": arq, "bytes": len(r.content)})
         return r
@@ -74,7 +93,7 @@ def captura(site, fin):
               "segundos": round(time.time() - t0, 1), "erro": erro, "onde": onde, "anuncios": len(itens),
               "com_preco": sum(1 for i in itens if i.get("preco")), "com_area": sum(1 for i in itens if i.get("area")),
               "exemplos": itens[:3], "chamadas": g.chamadas}
-    (FIXTURES / f"{prefixo}.json").write_text(json.dumps(resumo, ensure_ascii=False, indent=1), encoding="utf-8")
+    (FIXTURES / f"{prefixo}.json").write_text(anonimiza(json.dumps(resumo, ensure_ascii=False, indent=1)), encoding="utf-8")
     return resumo
 
 

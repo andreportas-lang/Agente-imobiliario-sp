@@ -12,6 +12,7 @@ from agente.busca.filtros import find_vagas, first_price, is_listing_url, norm
 from agente.busca.web import BLOCKED_HINTS, first_area, http_get
 from agente.config import APIFY_DEFAULT_INPUT, AREA_TOL_DOWN, CITY_UF, GLUE_COLLECTORS, GLUE_TIPOS, PRICE_TOL, SITES, UA, UF_NAMES
 from agente.infra import CACHE, cached, secret
+from agente.seguranca import preencher, redigir
 from agente.titulos import find_endereco, montar_titulo
 
 
@@ -294,7 +295,7 @@ def _collect_page1(site, tmpl, ctx, fin):
         tries.append(tmpl.replace("{tipo_path}", ""))
     last = ""
     for t in tries:
-        url = t.format_map(ctx)
+        url = preencher(t, ctx)
         r = http_get(url)
         if r.status_code >= 400:
             if t != tries[-1] and r.status_code not in (403, 429):  # ex.: 404 na página filtrada por tipo: tenta a geral
@@ -369,7 +370,7 @@ def collect_glue(site, ctx, fin):
 
 def _fill(obj, ctx):
     if isinstance(obj, str):
-        return obj.format_map(ctx)
+        return preencher(obj, ctx)
     if isinstance(obj, list):
         return [_fill(x, ctx) for x in obj]
     if isinstance(obj, dict):
@@ -379,9 +380,13 @@ def _fill(obj, ctx):
 
 def collect_apify(site, actor, input_tmpl, ctx, fin):
     """Roda um ator do Apify (proxies residenciais; contorna bloqueios). Precisa de APIFY_TOKEN nos secrets. Pago por item."""
+    ator = actor.strip().replace("/", "~")
+    if not re.fullmatch(r"[\w.-]+(?:~[\w.-]+)?", ator):
+        raise ValueError("ator inválido: use o formato usuario/nome-do-ator")
     body = _fill(json.loads(input_tmpl or APIFY_DEFAULT_INPUT), ctx)
-    r = requests.post(f"https://api.apify.com/v2/acts/{actor.strip().replace('/', '~')}/run-sync-get-dataset-items",
-                      params={"token": secret("APIFY_TOKEN"), "timeout": 150, "maxItems": 40, "clean": 1},
+    r = requests.post(f"https://api.apify.com/v2/acts/{ator}/run-sync-get-dataset-items",
+                      params={"timeout": 150, "maxItems": 40, "clean": 1},
+                      headers={"Authorization": f"Bearer {secret('APIFY_TOKEN')}"},  # fora da URL, que aparece em erros e logs
                       json=body, timeout=170)
     if r.status_code >= 400:
         raise RuntimeError(f"Apify HTTP {r.status_code}: {r.text[:120]}")
@@ -404,7 +409,7 @@ def run_collectors(p, sites, cfg):
     for site in sites:
         ap = (cfg.get("apify") or {}).get(site) or {}
         if cfg.get("apify_on") and ap.get("actor"):
-            ctx_site = _SafeDict(ctx, search_url=(cfg.get("pages", {}).get(site) or "").format_map(ctx))
+            ctx_site = _SafeDict(ctx, search_url=preencher(cfg.get("pages", {}).get(site) or "", ctx))
             jobs.append((site, "Apify", lambda site=site, ap=ap, c=ctx_site: collect_apify(site, ap["actor"], ap.get("input"), c, fin)))
         elif site in GLUE_COLLECTORS and cfg.get("glue_on", True):
             jobs.append((site, "API glue", lambda site=site: collect_glue(site, ctx, fin)))
@@ -426,7 +431,7 @@ def run_collectors(p, sites, cfg):
                            "erro": "", "url": where}, billed
         except Exception as e:
             return [], {"site": site, "método": metodo, "status": "❌ falhou", "anúncios": 0, "cache": False,
-                        "ms": round((time.perf_counter() - t0) * 1000), "erro": f"{type(e).__name__}: {str(e)[:120]}",
+                        "ms": round((time.perf_counter() - t0) * 1000), "erro": f"{type(e).__name__}: {redigir(e)[:120]}",
                         "url": ""}, 0
 
     items, log, billed = [], [], 0
