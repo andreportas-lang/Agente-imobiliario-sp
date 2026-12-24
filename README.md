@@ -123,6 +123,7 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 - **Preço plausível:** ignora condomínio e IPTU ao extrair o valor; ignora valores incoerentes com a finalidade (ex.: preço de venda numa busca de aluguel).
 - **Sem valor ou área:** o card mostra "Não informado" ou "Não confirmada" e um aviso. A resposta do chat informa quantas opções vieram sem valor.
 - **Finalidade:** se o usuário não disser, é inferida pelo valor (até R$ 20 mil = aluguel; acima = compra) e isso é avisado na resposta.
+- **Sem repetição:** uma nova busca não traz imóveis que já estão no carrinho nem os que você descartou (botão *🚫 Descartar* no card); a resposta informa quantos ficaram de fora. A comparação usa o código do anúncio no portal, então vale mesmo se o preço ou o link mudar, e entre ZAP e Viva Real, que usam o mesmo código. O mesmo imóvel anunciado em outros portais tem outro código e ainda pode aparecer.
 - Todos os descartes, com o motivo, aparecem em **Debug > Descartados**.
 
 ### Locais de referência e perguntas de refinamento
@@ -158,7 +159,7 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 **Esquerda:** conversa, com altura fixa e scroll próprio.
 
 **Direita (abas: Resultado, Carrinho, Debug e Eficiência; mesma altura da conversa, com scroll):**
-- **🏘️ Resultado** (padrão): até 3 cards com posição, site de origem, valor abreviado (ex.: R$ 1,1MM, R$ 850 mil), área, quartos, barra de aderência, motivo, alertas e botão "Abrir anúncio".
+- **🏘️ Resultado** (padrão): até 3 cards com posição, site de origem, valor abreviado (ex.: R$ 1,1MM, R$ 850 mil), área, quartos, barra de aderência, motivo, alertas e botão "Abrir anúncio". *🚫 Descartar* tira o imóvel do resultado e das próximas buscas (fica gravado no banco); a lista *Descartados*, no fim da aba, permite restaurar.
 - **🐞 Debug:** erros; trace do grafo com tempo por nó; chamadas de IA (prompt enviado, tokens, motivo da parada, resposta); buscas e erros; candidatos; descartados com motivo; estado.
 - **🛒 Carrinho:** cada card tem a opção *Guardar no carrinho*. O carrinho compara os imóveis salvos em tabela (preço, área, R$/m², quartos, aderência, link), destaca menor preço, maior área e menor R$/m², tem gráfico de R$/m², permite remover itens e exporta CSV. **Ao clicar em uma linha da tabela, abre a janela de avaliação de pagamento** (veja a seção 6.1). É salvo no banco (veja *Banco de dados* na seção 2).
 - **🕘 Histórico:** buscas concluídas, com as 3 opções de cada uma; *Reabrir no Resultado* mostra de novo os cards. A conversa também fica gravada e volta ao abrir o app; *Nova conversa* apaga só a conversa.

@@ -14,7 +14,7 @@ def db(request, tmp_path):
         d = P.reset(path=tmp_path / "t.db")
     else:
         d = P.reset(url=os.environ["TEST_DATABASE_URL"])
-        for t in ("carrinho", "mensagens", "buscas", "uso_runs", "uso_cfg"):
+        for t in ("carrinho", "descartados", "mensagens", "buscas", "uso_runs", "uso_cfg"):
             d.run(f"DELETE FROM {t}")
     yield d
     P.reset()
@@ -94,3 +94,12 @@ def test_falha_no_banco_nao_derruba_o_app(monkeypatch):
     assert P.cart_load() == [] and P.cart_save([{"url": "u"}]) is False
     assert P.messages_load() == [] and P.search_list() == []
     assert P.usage_load()["runs"] == []
+
+
+def test_descartados(db):
+    a, b = {"url": "https://a", "titulo": "A"}, {"url": "https://b", "titulo": "B"}
+    assert P.discard_add(a) and P.discard_add(b) and P.discard_add(a)  # repetir não duplica
+    assert P.discard_load() == [a, b]
+    P.messages_clear()
+    assert P.discard_remove("https://a")
+    assert P.discard_load() == [b]
