@@ -10,8 +10,9 @@ from agente.busca.coleta import ensure_fin, run_collectors
 from agente.busca.filtros import TIPO_QUERY, brl, canon_tipo, chave_anuncio, find_vagas, first_price, is_listing_url, main_tipo, norm, ok_price, reject_reason
 from agente.busca.web import fetch_meta, first_area, search_web, site_name
 from agente.config import AREA_TOL_DOWN, PRICE_TOL, SITES, SITE_PATH
+from agente.criterios import ler_criterios
 from agente.infra import CACHE, cached, hint
-from agente.llm import llm, llm_web, num, parse_json
+from agente.llm import falha_ia, llm, llm_web, num, parse_json
 from agente.motor import Graph
 from agente.ranking import pontos_extras
 from agente.seguranca import redigir
@@ -49,7 +50,8 @@ def n_extract(s):
         data = parse_json(llm(s, "extract", system, user, max_tokens=1500, as_json=True))
     except Exception as e:
         s["errors"].append(f"[extract] fallback regex ({redigir(e)}){hint(e)}")
-        data = {"intent": "busca", "valor_max": first_price(msg), "area_m2": first_area(msg), "tipo": canon_tipo(msg)}
+        s["ia_erro"] = falha_ia(e, s["provider"])
+        data = ler_criterios(msg, prof)
     refs = data.get("referencias")
     refs = [refs] if isinstance(refs, str) else refs
     refs = [str(r).strip()[:80] for r in refs or [] if str(r or "").strip()]
@@ -64,6 +66,8 @@ def n_extract(s):
         prof["idade_max"] = int(num(data["idade_max"]))
     for k in ["bairro", "cidade", "valor_max", "finalidade", "area_m2", "quartos", "vagas", "extras"]:
         v = data.get(k)
+        if k in ("valor_max", "area_m2", "quartos", "vagas"):
+            v = num(v)
         if v not in (None, "", 0):
             prof[k] = v
     if canon_tipo(data.get("tipo")):
@@ -88,6 +92,10 @@ def r_after_extract(s):
 
 def n_ask(s):
     falta = ", ".join(s["missing"])
+    if s.get("ia_erro"):  # sem isto, a falha da IA parece um pedido repetido dos mesmos dados
+        s["reply"] = (f"{s['ia_erro']} Por isso li sua mensagem sem IA e não identifiquei: **{falta}**. "
+                      "Toque em **Editar busca** e preencha os campos: a busca funciona mesmo sem a IA.")
+        return "IA indisponível; pediu dados faltantes"
     s["reply"] = (f"Para buscar, ainda preciso de: **{falta}**. "
                   "Pode também me contar quartos, vagas, se aceita pet, ou lugares perto dos quais quer ficar "
                   "(ex.: perto do metrô Faria Lima).")
@@ -229,7 +237,7 @@ def n_search(s):
 
 def r_after_search(s):
     # DuckDuckGo não trouxe nada (bloqueio/timeout) -> busca nativa da IA, no máximo 1 vez
-    return "native" if (not s["raw"] and s["native_fb"] and not s["native_used"]) else "rank"
+    return "native" if (not s["raw"] and s["native_fb"] and not s["native_used"] and not s.get("ia_erro")) else "rank"
 
 
 def n_native(s):
@@ -412,7 +420,12 @@ def n_select(s):
             f"Candidatos: {json.dumps(compact, ensure_ascii=False)}\n\n"
             'Formato: {"opcoes":[{"id":int,"titulo":str,"preco":number|null,"area_m2":number|null,"quartos":number|null,"vagas":number|null,'
             '"aderencia":0-100,"motivo":"1-2 frases","alertas":["divergências com o pedido"]}]} ordenado por aderência.')
-    data = parse_json(llm(s, "select", system, user, max_tokens=4000, as_json=True))
+    try:
+        data = parse_json(llm(s, "select", system, user, max_tokens=4000, as_json=True))
+    except Exception as e:  # os candidatos já vêm filtrados e ordenados: melhor mostrá-los que perder a busca
+        s["errors"].append(f"[select] fallback ranking ({redigir(e)}){hint(e)}")
+        s["ia_erro"] = falha_ia(e, s["provider"])
+        data = {"opcoes": [{"id": i} for i in range(min(3, len(pool)))]}
     out = []
     for o in data.get("opcoes", [])[:3]:
         i = o.get("id")
@@ -443,7 +456,7 @@ def r_after_select(s):
         return "compose"
     if s["attempt"] < 2 and not s.get("ddg_down"):
         return "queries"  # 1ª tentativa insuficiente -> busca relaxada (se o DuckDuckGo estiver respondendo)
-    if s["native_fb"] and not s["native_used"]:
+    if s["native_fb"] and not s["native_used"] and not s.get("ia_erro"):
         return "native"  # ainda faltam opções -> busca nativa da IA (1x)
     return "compose"
 
@@ -504,12 +517,14 @@ def n_compose(s):
         s["reply"] += "\n\n_Só achei menos de 3 opções confiáveis, mesmo ampliando a busca._"
     s["reply"] += ocultos_note(s) + unverified_note(s)
     s["reply"] += referencias_note(s)
+    if s.get("ia_erro"):
+        s["reply"] += f"\n\n{s['ia_erro']} Escolhi as opções pela ordem do ranking, sem a análise da IA."
     s["reply"] += "\n\nDados vêm de busca pública: confirme preço e disponibilidade no anúncio."
     return f"{n} opções, {sem_preco} sem preço"
 
 
 def n_fail(s):
-    s["reply"] = "Tive um problema ao processar seu pedido. Abra **Ajustes > Diagnóstico** para ver o erro."
+    s["reply"] = (s["ia_erro"] + " " if s.get("ia_erro") else "") + "Tive um problema ao processar seu pedido. Abra **Ajustes > Diagnóstico** para ver o erro."
     return "falha"
 
 

@@ -129,6 +129,22 @@ def llm_web(state, node, system, user, domains, max_tokens=4000):
     return text
 
 
+def falha_ia(e, provider):
+    """Frase para o usuário sobre a falha da IA (sem dados da chave)."""
+    code, msg = getattr(e, "status_code", None), str(e).lower()
+    if "não encontrada nos secrets" in msg:
+        motivo = f"a chave da {provider} não está configurada"
+    elif code == 401:
+        motivo = f"a chave da {provider} foi recusada"
+    elif code == 429 or "credit" in msg or "quota" in msg:
+        motivo = f"o limite de uso ou o crédito da {provider} acabou"
+    elif code in (403, 404):
+        motivo = f"o modelo escolhido não está disponível na sua conta da {provider}"
+    else:
+        motivo = f"a chamada à {provider} falhou"
+    return f"**A IA não respondeu:** {motivo}. Confira em **Ajustes** (provedor, modelo e teste das chaves)."
+
+
 def num(x):
     try:
         return int(float(x))
