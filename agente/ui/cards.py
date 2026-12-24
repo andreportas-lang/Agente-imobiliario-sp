@@ -2,6 +2,7 @@
 import html as htmllib
 
 from agente.busca.filtros import brl
+from agente.seguranca import url_segura
 from agente.titulos import titulo_limpo
 
 
@@ -75,5 +76,7 @@ def card_html(i, o, fin):
         parts.append('<div class="warn">💲 Valor não identificado no anúncio — confirme no link.</div>')
     for a in o.get("alertas") or []:
         parts.append(f'<div class="alert">⚠️ {e(a)}</div>')
-    parts.append(f'<a class="cta" href="{e(o["url"])}" target="_blank" rel="noopener">Abrir anúncio ↗</a></div>')
+    if url_segura(o["url"]):
+        parts.append(f'<a class="cta" href="{e(o["url"])}" target="_blank" rel="noopener noreferrer">Abrir anúncio ↗</a>')
+    parts.append("</div>")
     return "".join(parts)

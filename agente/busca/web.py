@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from agente.busca.filtros import AREA_RE, find_vagas, first_price, is_listing_url, norm
 from agente.config import SITES, UA
 from agente.infra import secret
+from agente.seguranca import MAX_BYTES, dominio_confere, redigir, seguir
 
 
 def first_area(text):
@@ -18,9 +19,9 @@ def first_area(text):
 
 
 def site_name(url):
-    host = urlparse(url).netloc.replace("www.", "")
+    host = (urlparse(url).hostname or "").removeprefix("www.")
     for name, dom in SITES.items():
-        if dom in host:
+        if dominio_confere(url, dom):
             return name
     return host
 
@@ -142,13 +143,28 @@ BLOCKED_HINTS = ("captcha", "just a moment", "access denied", "acesso negado", "
 
 
 def http_get(url):
-    """GET com impressão digital de navegador (curl_cffi), se instalado; senão requests. Ajuda com sites que bloqueiam robôs."""
+    """GET com impressão digital de navegador (curl_cffi), se instalado; senão requests. Ajuda com sites que bloqueiam robôs.
+    Só abre endereços públicos: cada destino, inclusive de redirecionamento, é conferido antes (agente/seguranca.py)."""
     try:
+        from curl_cffi import CurlOpt
         from curl_cffi import requests as creq
     except ImportError:
-        return requests.get(url, headers=UA, timeout=8, allow_redirects=True)
-    return creq.get(url, headers={"Accept-Language": "pt-BR,pt;q=0.9"}, impersonate="chrome", timeout=8,
-                    allow_redirects=True)
+        with requests.Session() as s:
+            return seguir(url, lambda u, _: s.get(u, headers=UA, timeout=8, allow_redirects=False))
+    cookies = creq.Cookies()  # os cookies de um redirecionamento valem no seguinte
+
+    def abrir(u, destino):
+        host, porta, ip = destino
+        opts = {CurlOpt.MAXFILESIZE_LARGE: MAX_BYTES}
+        if ip:  # conecta no IP que foi conferido: o DNS não pode mudar entre a conferência e a conexão
+            opts[CurlOpt.RESOLVE] = [f"{host}:{porta}:{f'[{ip}]' if ':' in ip else ip}"]
+        with creq.Session(curl_options=opts, cookies=cookies) as s:
+            r = s.get(u, headers={"Accept-Language": "pt-BR,pt;q=0.9"}, impersonate="chrome", timeout=8,
+                      allow_redirects=False)
+            cookies.update(s.cookies)
+            return r
+
+    return seguir(url, abrir)
 
 
 def _walk_prices(obj, out):
@@ -266,7 +282,7 @@ def test_engines():
             res = fn()
             out = ("✅ ok" if res or name.startswith("Conexão") else "⚠️ respondeu vazio"), len(res or []), ""
         except Exception as e:
-            out = "❌ falhou", 0, f"{type(e).__name__}: {str(e)[:110]}"
+            out = "❌ falhou", 0, f"{type(e).__name__}: {redigir(e)[:110]}"
         return {"Teste": name, "Status": out[0], "Resultados": out[1], "ms": round((time.perf_counter() - t0) * 1000), "Erro": out[2]}
 
     with cf.ThreadPoolExecutor(max_workers=4) as ex:

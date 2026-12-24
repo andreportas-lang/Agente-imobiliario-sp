@@ -19,6 +19,7 @@ O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido na bar
 | `agente/titulos.py` | Nome dos imóveis sem códigos nem texto interno da página, e leitura do endereço |
 | `agente/sugestoes.py` | Perguntas para refinar a próxima busca |
 | `agente/persistencia.py` | Carrinho, conversa, histórico de buscas e custos em banco (SQLite ou Postgres/Supabase) |
+| `agente/seguranca.py`, `agente/ui/acesso.py` | Defesas: bloqueio de endereços internos, links seguros, segredos fora das mensagens de erro, CSV sem fórmulas e senha de acesso |
 | `agente/llm.py`, `agente/motor.py`, `agente/infra.py`, `agente/eficiencia.py` | Chamadas de IA, motor do grafo, cache/secrets e cálculo de custo por consulta |
 | `agente/ui/` | HTML dos cards, CSS e formatação |
 | `tests/` | Testes (`pip install -r requirements-dev.txt && pytest`) |
@@ -30,6 +31,12 @@ O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido na bar
 ```
 pip install -r requirements.txt
 streamlit run app.py
+```
+
+**Senha de acesso** (recomendada em qualquer app publicado): sem ela, quem tiver o link usa suas chaves de IA e vê seu carrinho, conversa e histórico. Use uma senha longa, que não seja usada em outro lugar.
+
+```
+APP_PASSWORD = "uma-senha-longa"
 ```
 
 **Chaves de API** (Streamlit Community Cloud > Settings > Secrets, ou `.streamlit/secrets.toml` local):
@@ -57,7 +64,7 @@ DATABASE_URL = "postgresql://usuario:senha@host:5432/postgres"  # Postgres/Supab
 DB_PATH = "/caminho/agente.db"                                   # opcional: onde fica o SQLite (padrão: agente.db)
 ```
 
-Sem `DATABASE_URL`, usa SQLite local. **No Streamlit Community Cloud o disco é apagado quando o app reinicia**, então lá use Postgres (no Supabase: Project Settings > Database > Connection string, modo pooler).
+Sem `DATABASE_URL`, usa SQLite local. **No Streamlit Community Cloud o disco é apagado quando o app reinicia**, então lá use Postgres (no Supabase: Project Settings > Database > Connection string, modo pooler). A conexão com banco remoto exige TLS (`sslmode=require`), a menos que a URL defina outro `sslmode`, e as tabelas do app ficam com RLS ligado, para que a API REST do Supabase não as exponha.
 
 Se não houver secrets, o app tenta variáveis de ambiente com os mesmos nomes. Espaços e aspas coladas por engano são removidos.
 
@@ -154,7 +161,7 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 - **🔎 Diagnóstico de busca:** escolhe o backend do DuckDuckGo e o botão *Testar buscas agora* testa cada backend e cada motor com chave (status, resultados, tempo, erro), além da conexão com `html.duckduckgo.com` (200 = ok; 403 = bloqueio) e a versão da `ddgs`.
 - **Nova conversa**.
 - **💰 Custos e saldo:** preços por 1M de tokens (editáveis), cotação US$→R$ e saldo atual informado.
-- **🔑 Diagnóstico das chaves:** mostra de onde vem cada chave (secrets ou variável de ambiente), tamanho e prefixo/final; o botão *Testar chaves* valida cada uma.
+- **🔑 Diagnóstico das chaves:** mostra de onde vem cada chave (secrets ou variável de ambiente), tamanho e os 4 últimos caracteres; o botão *Testar chaves* valida cada uma.
 
 **Esquerda:** conversa, com altura fixa e scroll próprio.
 
@@ -232,7 +239,7 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 - A confirmação de cidade usa URL, título e descrição; anúncios legítimos sem a cidade nesses campos podem ser descartados.
 - Os dados vêm de busca pública: **confirme preço e disponibilidade no anúncio**.
 - Sem `DATABASE_URL`, os dados ficam em SQLite local e somem quando o app reinicia no Streamlit Cloud.
-- O app não tem login: carrinho, conversa, histórico e custos são **compartilhados entre todos que abrem o app** (as tabelas já têm a coluna `usuario` para quando houver login).
+- `APP_PASSWORD` é uma senha única, não um login por pessoa: carrinho, conversa, histórico e custos são **compartilhados entre todos que entram no app** (as tabelas já têm a coluna `usuario` para quando houver login).
 - No consórcio contemplado depois de cerca de 1/3 do prazo não existe uma taxa (CET) que represente o custo; o comparativo mostra "—".
 - A busca web nativa da Claude precisa estar habilitada no Console da Anthropic.
 

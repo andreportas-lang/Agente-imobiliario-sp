@@ -46,6 +46,10 @@ def recarregar_modulos_antigos():
 
 recarregar_modulos_antigos()
 
+from agente.ui.acesso import exigir_senha
+
+COM_SENHA = exigir_senha()  # antes de tudo: sem a senha, nada é lido do banco nem exibido
+
 from agente import reforma as rf
 from agente.busca.coleta import run_collectors
 from agente.busca.filtros import brl, chave_anuncio
@@ -62,6 +66,7 @@ from agente.persistencia import (backend, cart_key, cart_load, cart_save, discar
 from agente.ui.cards import card_html, money_html
 from agente.ui.estilo import CSS
 from agente.ui.formatacao import brl2, secs, tiles, usd
+from agente.seguranca import csv_seguro, md, redigir, sem_imagens, url_segura
 from agente.sugestoes import sugestoes
 from agente.titulos import titulo_limpo
 
@@ -106,11 +111,14 @@ def test_key(provider):
             anthropic.Anthropic(api_key=secret("ANTHROPIC_API_KEY")).models.list(limit=1)
         return "✅ chave válida"
     except Exception as e:
-        return f"❌ {type(e).__name__}: {str(e)[:200]}{hint(e)}"
+        return f"❌ {type(e).__name__}: {redigir(e)[:200]}{hint(e)}"
 
 
 with st.sidebar:
     st.header("⚙️ Configurações")
+    if not COM_SENHA:
+        st.warning("🔓 App sem senha: quem tiver o link usa suas chaves de IA e vê seus dados. "
+                   "Defina `APP_PASSWORD` nos secrets.")
     provider = st.radio("Provedor de IA", ["OpenAI", "Claude"], horizontal=True)
     _sel = st.selectbox(
         "Modelo", MODEL_OPTIONS[provider] + [OTHER], key=f"modelsel_{provider}",
@@ -231,7 +239,7 @@ with st.sidebar:
     with st.expander("🔑 Diagnóstico das chaves"):
         for label, name, prov in (("OpenAI", "OPENAI_API_KEY", "OpenAI"), ("Claude", "ANTHROPIC_API_KEY", "Claude")):
             v, src = secret_info(name)
-            st.write(f"**{label}:** " + (f"`{v[:7]}…{v[-4:]}` · {len(v)} caracteres · fonte: {src}" if v
+            st.write(f"**{label}:** " + (f"final `{v[-4:]}` · {len(v)} caracteres · fonte: {src}" if v
                                          else "❌ não encontrada"))
         if st.button("Testar chaves", use_container_width=True):
             st.write("OpenAI:", test_key("OpenAI"))
@@ -373,7 +381,7 @@ def reforma_ui(item, kx):
                     det, _ = cached("reforma:" + item["url"], lambda: reforma_details(item["url"]))
                 ss[f"{kx}_ref_det"] = det
             except Exception as ex:
-                st.warning(f"Não consegui abrir o anúncio ({type(ex).__name__}: {str(ex)[:120]}). Sigo com o texto da busca.")
+                st.warning(f"Não consegui abrir o anúncio ({type(ex).__name__}: {redigir(ex)[:120]}). Sigo com o texto da busca.")
         if b2.button("🤖 Classificar com IA (texto + fotos)", key=f"{kx}_ref_ia", use_container_width=True,
                      help="Usa o provedor escolhido na barra lateral. Fotos exigem modelo com visão e custam mais tokens."):
             try:
@@ -386,7 +394,7 @@ def reforma_ui(item, kx):
                             det = {}
                     ss[f"{kx}_ref_ai"] = reforma_ai(item, det)
             except Exception as ex:
-                st.error(f"A IA não classificou: {type(ex).__name__}: {str(ex)[:200]}{hint(ex)}")
+                st.error(f"A IA não classificou: {type(ex).__name__}: {redigir(ex)[:200]}{hint(ex)}")
         texto = f"{item.get('titulo', '')} {item.get('motivo') or ''} {item.get('trecho') or ''} {det.get('descricao', '')} {det.get('texto', '')[:1500]}"
         idade_txt = det.get("idade") if det.get("idade") is not None else rf.find_age(texto)
         c1, c2, c3 = st.columns(3)
@@ -445,8 +453,9 @@ def pay_dialog(item):
 
     e = htmllib.escape
     kx = cart_key(item["url"])
-    st.markdown(f"**{e(item['titulo'])}**  \n`{item['fonte']}` · {item.get('busca', '')}")
-    st.link_button("Abrir anúncio ↗", item["url"])
+    st.markdown(f"**{md(item['titulo'])}**  \n{md(item['fonte'])} · {md(item.get('busca', ''))}")
+    if url_segura(item["url"]):
+        st.link_button("Abrir anúncio ↗", item["url"])
     if item.get("finalidade") == "alugar":
         st.info("Este imóvel é para **aluguel**. À vista, financiamento e consórcio se aplicam à compra.")
         if item.get("preco"):
@@ -505,7 +514,7 @@ def pay_dialog(item):
                     eff = refresh_rates(provider, (model.strip() or DEFAULT_MODELS[provider]))
                 st.success(f"Taxas atualizadas. Custo da atualização: ~{usd(eff['cost_usd'])} ({brl2(eff['cost_usd'] * fx)}).".replace("&nbsp;", " "))
             except Exception as ex:
-                st.error(f"Não consegui atualizar: {type(ex).__name__}: {str(ex)[:200]}{hint(ex)}")
+                st.error(f"Não consegui atualizar: {type(ex).__name__}: {redigir(ex)[:200]}{hint(ex)}")
         banks = st.data_editor(ss.rates_banks, num_rows="dynamic", hide_index=True, use_container_width=True, key="ed_banks",
                                column_config={"Taxa a.a. (%)": st.column_config.NumberColumn(min_value=0.0, max_value=40.0,
                                                                                             step=0.01, format="%.2f")})
@@ -593,7 +602,7 @@ with box:
         st.info("Informe **bairro**, **valor** e **tamanho** do imóvel. Quanto mais detalhes, melhor a busca.")
     for m in ss.messages:
         with st.chat_message(m["role"]):
-            st.markdown(m["content"])
+            st.markdown(sem_imagens(m["content"]))
 
     if prompt:
         with st.chat_message("user"):
@@ -614,7 +623,7 @@ with box:
                 build_graph().run(state, on_step=lambda n: status.update(label=LABELS.get(n, n) + "..."))
                 state["wall_ms"] = round((time.perf_counter() - _t0) * 1000)
                 status.update(label="Pronto", state="error" if state["errors"] else "complete", expanded=False)
-            st.markdown(state["reply"])
+            st.markdown(sem_imagens(state["reply"]))
         _new = [{"role": "user", "content": prompt}, {"role": "assistant", "content": state["reply"]}]
         ss.messages += _new
         messages_add(_new)
@@ -664,7 +673,7 @@ with right:
                 with st.expander(f"🚫 Descartados ({len(ss.discarded)})"):
                     st.caption("Não aparecem em novas buscas, assim como os imóveis do carrinho. Restaure para que possam voltar.")
                     for d in ss.discarded:
-                        st.markdown(f"[{htmllib.escape(titulo_limpo(d))}]({d['url']}) · {d.get('fonte') or ''} · "
+                        st.markdown(f"[{md(titulo_limpo(d))}](<{url_segura(d['url'])}>) · {d.get('fonte') or ''} · "
                                     f"{brl(d['preco']) if d.get('preco') else 'preço não informado'}")
                         st.button("Restaurar", key=f"rest_{cart_key(d['url'])}", on_click=restore, args=(d,),
                                   use_container_width=True)
@@ -733,7 +742,7 @@ with right:
                 b1.button("Remover selecionados", on_click=remove_selected, use_container_width=True,
                           disabled=not ss.get("cart_rm"))
                 b2.button("Limpar carrinho", on_click=clear_cart, use_container_width=True)
-                st.download_button("⬇️ Baixar comparação (CSV)", df.to_csv(index=False).encode("utf-8-sig"),
+                st.download_button("⬇️ Baixar comparação (CSV)", df.map(csv_seguro).to_csv(index=False).encode("utf-8-sig"),
                                    "carrinho_imoveis.csv", "text/csv", use_container_width=True)
 
     with tab_hist:
@@ -751,7 +760,7 @@ with right:
                 with st.expander(f"{quando} · {resumo or b['pergunta'][:60]} · {len(b['top3'])} opção(ões)"):
                     st.caption(b["pergunta"])
                     for o in b["top3"]:
-                        st.markdown(f"- [{htmllib.escape(titulo_limpo(o))}]({o['url']}) · "
+                        st.markdown(f"- [{md(titulo_limpo(o))}](<{url_segura(o['url'])}>) · "
                                     f"{brl(o['preco']) if o.get('preco') else 'preço não informado'}")
                     st.button("Reabrir no Resultado", key=f"reopen_{b['id']}", on_click=reopen_search, args=(b,))
 

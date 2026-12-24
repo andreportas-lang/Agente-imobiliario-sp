@@ -4,6 +4,7 @@ import unicodedata
 from urllib.parse import urlparse
 
 from agente.config import AREA_TOL_DOWN, LISTING_RE, PRICE_TOL
+from agente.seguranca import dominio_confere, url_segura
 
 
 PRICE_RE = re.compile(r"R\$\s?([\d]{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?")
@@ -55,10 +56,11 @@ def ok_price(v, fin):
 
 
 def is_listing_url(url):
-    u = urlparse(url)
-    host, path = u.netloc.replace("www.", ""), u.path
+    if not url_segura(url):
+        return False
+    path = urlparse(url).path
     for dom, pat in LISTING_RE.items():
-        if dom in host:
+        if dominio_confere(url, dom):
             return bool(re.search(pat, path))
     return bool(re.search(r"/(imovel|imoveis|propriedades?|anuncio|ad)/.*\d{4,}|-\d{6,}(?:[/?#]|$)", path))
 

@@ -14,6 +14,7 @@ from agente.infra import CACHE, cached, hint
 from agente.llm import llm, llm_web, num, parse_json
 from agente.motor import Graph
 from agente.ranking import pontos_extras
+from agente.seguranca import redigir
 from agente.titulos import titulo_limpo
 
 
@@ -47,7 +48,7 @@ def n_extract(s):
     try:
         data = parse_json(llm(s, "extract", system, user, max_tokens=1500, as_json=True))
     except Exception as e:
-        s["errors"].append(f"[extract] fallback regex ({e}){hint(e)}")
+        s["errors"].append(f"[extract] fallback regex ({redigir(e)}){hint(e)}")
         data = {"intent": "busca", "valor_max": first_price(msg), "area_m2": first_area(msg), "tipo": canon_tipo(msg)}
     refs = data.get("referencias")
     refs = [refs] if isinstance(refs, str) else refs
@@ -203,7 +204,7 @@ def n_search(s):
                     if "DuckDuckGo" in eng:
                         CACHE["ddg_down_until"] = time.time() + 600  # pausa de 10 min nas próximas consultas
                 log.append({"site": name, "tentativa": i + 1, "query": q, "resultados": 0, "cache": False,
-                            "erro": f"{type(e).__name__}: {str(e)[:120]}"})
+                            "erro": f"{type(e).__name__}: {redigir(e)[:120]}"})
                 break
         return res, log
 
@@ -331,7 +332,7 @@ def n_enrich(s):
             meta, _ = cached("meta4:" + c["url"], lambda: fetch_meta(c["url"]))
             return c, meta
         except Exception as e:
-            return c, {"erro": str(e)[:80], "vivo": None}
+            return c, {"erro": redigir(e)[:80], "vivo": None}
 
     with cf.ThreadPoolExecutor(max_workers=6) as ex:
         for c, meta in ex.map(one, todo):
