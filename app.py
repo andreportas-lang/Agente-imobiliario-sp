@@ -17,9 +17,34 @@ Secrets esperados (Streamlit Community Cloud > Settings > Secrets):
 import html as htmllib
 import re
 import streamlit as st
+import sys
+import threading
 import time
 
 st.set_page_config(page_title="Agente Imobiliário", page_icon="🏠", layout="wide")
+
+
+@st.cache_resource
+def _trava_modulos():
+    return threading.Lock()
+
+
+def recarregar_modulos_antigos():
+    """Descarta da memória os módulos agente.* de antes do último deploy.
+
+    O Streamlit só vigia os arquivos enquanto há uma aba aberta. Se o deploy chega com o app fechado, o processo
+    roda o app.py novo com os módulos antigos e quebra com ImportError até alguém reiniciar o app.
+    """
+    with _trava_modulos():
+        pacote = sys.modules.get("agente")
+        if pacote is None or (hasattr(pacote, "VERSAO") and pacote.VERSAO == pacote.versao()):
+            return
+        for nome in [n for n in sys.modules if n == "agente" or n.startswith("agente.")]:
+            sys.modules.pop(nome, None)
+        import agente  # noqa: F401  (grava a VERSAO nova antes de soltar a trava)
+
+
+recarregar_modulos_antigos()
 
 from agente import reforma as rf
 from agente.busca.coleta import run_collectors
