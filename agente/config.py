@@ -14,6 +14,8 @@ SITES = {
     "Pilar Homes": "pilarhomes.com.br",
     "Thura": "thura.com.br",  # domínio não verificado: confirme/edite em Ajustes
 }
+# portais marcados ao abrir o app; os demais continuam disponíveis em Ajustes
+SITES_PADRAO = ["QuintoAndar", "Loft", "Viva Real", "Tamaras", "Pilar Homes"]
 DEFAULT_MODELS = {"OpenAI": "gpt-4o-mini", "Claude": "claude-haiku-5-5"}
 MODEL_OPTIONS = {  # modelos oferecidos na lista (há também a opção "Outro" para digitar qualquer ID)
     "OpenAI": ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4.1", "gpt-4o"],

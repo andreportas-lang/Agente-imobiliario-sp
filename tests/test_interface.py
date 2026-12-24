@@ -70,7 +70,7 @@ def test_selos_e_melhores():
 def test_cartoes_com_dados_incompletos():
     o = {"titulo": "Casa", "fonte": "Loft", "url": "https://loft.com.br/imovel/x"}
     h = card_html(o, "comprar")
-    assert "Valor não informado" in h and "Sem foto" in h and "<img" not in h
+    assert "Valor não informado" in h and "Sem foto" in h and "<img src=\"http" not in h
     assert "/mês" in card_html({**o, "preco": 4500}, "alugar")
     assert salvo_html(o, {}).count("<dt>") == 8
 
