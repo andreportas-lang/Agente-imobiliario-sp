@@ -95,3 +95,20 @@ def test_paginas_com_e_sem_dados(tmp_path):
         assert P.cart_load() == []
     finally:
         P.reset()
+
+
+@pytest.mark.parametrize("senha,pagina", [("", "Buscar"), ("x", "Entrar")])
+def test_logo_e_titulo_da_aba(tmp_path, monkeypatch, senha, pagina):
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+    chamadas = []
+    monkeypatch.setattr(st, "set_page_config", lambda **k: chamadas.append(k))
+    monkeypatch.setenv("APP_PASSWORD", senha)
+    P.reset(path=tmp_path / "t.db")
+    try:
+        at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=60).run()
+        assert not at.exception and any('class="logo-' in m.value for m in at.markdown)
+        assert [c["page_title"] for c in chamadas] == [f"{pagina} · Agente Imobiliário"]
+        assert Path(chamadas[0]["page_icon"]).read_bytes().startswith(b"\x89PNG")
+    finally:
+        P.reset()
