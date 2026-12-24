@@ -63,6 +63,27 @@ def is_listing_url(url):
     return bool(re.search(r"/(imovel|imoveis|propriedades?|anuncio|ad)/.*\d{4,}|-\d{6,}(?:[/?#]|$)", path))
 
 
+GRUPO_OLX = ("zapimoveis.com.br", "vivareal.com.br")  # mesma base de anúncios: o código é igual nos dois portais
+
+
+def chave_anuncio(url):
+    """Identidade do anúncio, estável entre buscas: usa o código do portal, porque o resto da URL muda
+    (ZAP/Viva Real e Chaves na Mão põem o preço no endereço; outros acrescentam parâmetros de rastreio)."""
+    u = urlparse(str(url or "").strip())
+    host, path = re.sub(r"^(www|m)\.", "", u.netloc.lower()), u.path.rstrip("/").lower()
+    site = "olx-grupo" if any(host == d or host.endswith("." + d) for d in GRUPO_OLX) else host
+    m = (re.search(r"[/-]id-(\d+)$", path) or re.search(r"-(\d{6,})(?:\.html?)?$", path))
+    if not m and host.endswith(("quintoandar.com.br", "pilarhomes.com.br")):
+        m = re.search(r"/imovel/([^/]+)", path)
+    if not m and host.endswith("loft.com.br"):
+        m = re.search(r"/imovel/[^/]+/([^/]+)$", path)
+    if m:
+        return f"{site}#{m.group(1)}"
+    if u.query and not is_listing_url(u._replace(query="").geturl()):
+        return f"{site}{path}?{u.query}"  # o código pode estar nos parâmetros
+    return f"{site}{path}"
+
+
 def norm(t):
     t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "-", t).strip("-")

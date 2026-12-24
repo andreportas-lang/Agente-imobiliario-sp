@@ -7,7 +7,7 @@ import time
 
 from agente import proximidade
 from agente.busca.coleta import ensure_fin, run_collectors
-from agente.busca.filtros import TIPO_QUERY, brl, canon_tipo, find_vagas, first_price, is_listing_url, main_tipo, norm, ok_price, reject_reason
+from agente.busca.filtros import TIPO_QUERY, brl, canon_tipo, chave_anuncio, find_vagas, first_price, is_listing_url, main_tipo, norm, ok_price, reject_reason
 from agente.busca.web import fetch_meta, first_area, search_web, site_name
 from agente.config import AREA_TOL_DOWN, PRICE_TOL, SITES, SITE_PATH
 from agente.infra import CACHE, cached, hint
@@ -15,6 +15,17 @@ from agente.llm import llm, llm_web, num, parse_json
 from agente.motor import Graph
 from agente.ranking import pontos_extras
 from agente.titulos import titulo_limpo
+
+
+JA_NO_CARRINHO, JA_DESCARTADO = "já está no carrinho", "descartado por você"
+
+
+def motivo_oculto(s, url):
+    """Motivo para não trazer o anúncio de novo (já está no carrinho ou foi descartado pelo usuário), ou ""."""
+    if "ocultos" not in s:
+        s["ocultos"] = {chave_anuncio(o.get("url")): m for m, itens in
+                        ((JA_DESCARTADO, s.get("descartados")), (JA_NO_CARRINHO, s.get("cart"))) for o in itens or []}
+    return s["ocultos"].get(chave_anuncio(url), "")
 
 
 def n_extract(s):
@@ -106,6 +117,10 @@ def n_collect(s):
             continue
         city = it.pop("cidade_item", "")
         hood = it.pop("bairro_item", "")
+        why = motivo_oculto(s, it["url"])
+        if why:  # fora daqui, não conta como opção boa: se faltarem novas, a busca continua nas outras fontes
+            s["dropped"].append({"url": it["url"], "motivo": why})
+            continue
         if hood and norm(p["bairro"]) not in norm(hood) and norm(hood) not in norm(p["bairro"]):
             s["dropped"].append({"url": it["url"], "motivo": f"bairro diferente do pedido ({hood} ≠ {p['bairro']})"})
             continue
@@ -229,7 +244,10 @@ def n_native(s):
             f"Valor máximo: R$ {int(p['valor_max'])}.\nSites: {', '.join(domains)}\n\n"
             'Retorne até 8 anúncios: {"anuncios":[{"url":str,"titulo":str,"preco":number|null,'
             '"area_m2":number|null,"trecho":"resumo curto"}]}. Use null quando não souber.')
-    nkey = "native:" + hashlib.md5(json.dumps([crit, domains, s["provider"], s["model"]], ensure_ascii=False,
+    vistos = [o["url"] for o in (s.get("descartados") or [])[:20] + (s.get("cart") or [])[-20:] if o.get("url")]
+    if vistos:
+        user += "\nO usuário já viu estes anúncios; NÃO os retorne, traga outros:\n" + "\n".join(vistos)
+    nkey = "native:" + hashlib.md5(json.dumps([crit, domains, s["provider"], s["model"], vistos], ensure_ascii=False,
                                                sort_keys=True, default=str).encode()).hexdigest()[:16]
     text, nhit = cached(nkey, lambda: llm_web(s, "native", system, user, domains), ttl=1800)  # evita pagar a mesma busca 2x
     data = parse_json(text)
@@ -270,6 +288,10 @@ def n_rank(s):
     for c in s["raw"].values():
         if c["url"] in seen_drop:
             continue  # já descartado em rodada anterior (evita o log repetido)
+        why = motivo_oculto(s, c["url"])
+        if why:
+            s["dropped"].append({"url": c["url"], "motivo": why})
+            continue
         if not is_listing_url(c["url"]):
             s["dropped"].append({"url": c["url"], "motivo": "página de busca/listagem, não é um anúncio específico"})
             continue
@@ -333,7 +355,7 @@ def n_enrich(s):
                 c["vagas"] = meta.get("vagas") or find_vagas(c["trecho"])
     keep = []
     for c in s["cands"]:  # reaplica os filtros com os dados novos (área/preço lidos da página)
-        why = reject_reason(c, p, final=True)
+        why = motivo_oculto(s, c.get("url_final") or c["url"]) or reject_reason(c, p, final=True)
         if not why and not c.get("verificado") and not s.get("allow_unverified"):
             why = "não confirmado no ar (o site bloqueou a verificação)"
         if why:
@@ -432,6 +454,15 @@ def unverified_note(s):
             "verificação). Ative **Mostrar anúncios não verificados** na barra lateral para vê-los.")
 
 
+def ocultos_note(s):
+    vistos = {chave_anuncio(d["url"]): d["motivo"] for d in s["dropped"] if d["motivo"] in (JA_NO_CARRINHO, JA_DESCARTADO)}
+    nc = sum(1 for m in vistos.values() if m == JA_NO_CARRINHO)
+    nd = len(vistos) - nc
+    partes = ([f"{nc} que já {'está' if nc == 1 else 'estão'} no carrinho"] if nc else []) + \
+             ([f"{nd} que você descartou"] if nd else [])
+    return f"\n\n🙈 Não repeti {' e '.join(partes)}." if partes else ""
+
+
 def referencias_note(s):
     refs = s["profile"].get("referencias")
     if not refs:
@@ -456,7 +487,7 @@ def n_compose(s):
             s["reply"] += ("\n\n⚠️ As buscas falharam por timeout/bloqueio do DuckDuckGo (comum em servidores de nuvem). "
                            "Ligue o **fallback de busca nativa da IA**, ou configure `SERPER_API_KEY` ou `BRAVE_API_KEY` nos "
                            "secrets e escolha esse motor na barra lateral. Use **🔎 Diagnóstico de busca** para ver o que funciona.")
-        s["reply"] += unverified_note(s)
+        s["reply"] += ocultos_note(s) + unverified_note(s)
         return "nenhuma opção"
     s["reply"] = (f"Encontrei **{n} opç{'ão' if n == 1 else 'ões'}**{(' de **' + p['tipo'] + '**') if p.get('tipo') else ''} em **{p['bairro']}/{p['cidade']}** para "
                   f"**{p['finalidade']}**, até {brl(p['valor_max'])} e **no mínimo {min_area} m²** "
@@ -469,7 +500,7 @@ def n_compose(s):
         s["reply"] += f"\n\n_Assumi **{p['finalidade']}** pelo valor informado; me diga se for o contrário._"
     if n < 3:
         s["reply"] += "\n\n_Só achei menos de 3 opções confiáveis, mesmo ampliando a busca._"
-    s["reply"] += unverified_note(s)
+    s["reply"] += ocultos_note(s) + unverified_note(s)
     s["reply"] += referencias_note(s)
     s["reply"] += "\n\n⚠️ Dados vêm de busca pública: confirme preço e disponibilidade no anúncio."
     return f"{n} opções, {sem_preco} sem preço"

@@ -23,7 +23,7 @@ st.set_page_config(page_title="Agente Imobiliário", page_icon="🏠", layout="w
 
 from agente import reforma as rf
 from agente.busca.coleta import run_collectors
-from agente.busca.filtros import brl
+from agente.busca.filtros import brl, chave_anuncio
 from agente.busca.grafo import LABELS, build_graph
 from agente.busca.web import DDG_CFG, ENGINE_KEYS, http_get, test_engines
 from agente.config import APIFY_DEFAULT_INPUT, DEFAULT_MODELS, MODEL_OPTIONS, OTHER, PAGE_COLLECTORS_DEFAULT, PRICES, SITES
@@ -31,7 +31,8 @@ from agente.eficiencia import compute_eff
 from agente.infra import CACHE, cached, hint, secret, secret_info
 from agente.llm import llm, llm_web, parse_json
 from agente.pagamento import BANKS_DEFAULT, CONS_DEFAULT, RATES_DATE_DEFAULT, pay_scenarios
-from agente.persistencia import (backend, cart_key, cart_load, cart_save, messages_add, messages_clear,
+from agente.persistencia import (backend, cart_key, cart_load, cart_save, discard_add, discard_load,
+                                 discard_remove, messages_add, messages_clear,
                                  messages_load, search_add, search_list, usage_add_run, usage_load, usage_save)
 from agente.ui.cards import card_html, money_html
 from agente.ui.estilo import CSS
@@ -52,6 +53,7 @@ if "messages" not in ss:  # 1ª execução da sessão: retoma conversa e última
 ss.setdefault("last_state", None)
 ss.setdefault("last_eff", None)
 ss.setdefault("cart", cart_load())
+ss.setdefault("discarded", discard_load())
 
 
 def nomes_limpos(itens):
@@ -155,7 +157,7 @@ with st.sidebar:
     native_fb = st.toggle("Fallback: busca nativa da IA", value=True,
                           help="Usada se o DuckDuckGo falhar ou faltarem opções. ~US$ 0,01 por busca + tokens.")
     if st.button("🗑️ Nova conversa", use_container_width=True,
-                 help="Apaga a conversa gravada. O carrinho e o histórico de buscas continuam."):
+                 help="Apaga a conversa gravada. O carrinho, os descartados e o histórico de buscas continuam."):
         messages_clear()
         ss.messages, ss.profile, ss.top3, ss.last_state = [], {}, [], None
         st.rerun()
@@ -228,6 +230,30 @@ def toggle_cart(k, o):
     else:
         ss.cart = [c for c in ss.cart if c["url"] != o["url"]]
     cart_save(ss.cart)
+
+
+def discard(o):
+    """Callback do botão Descartar: tira do resultado e do carrinho; as próximas buscas não trazem mais o anúncio."""
+    k = chave_anuncio(o["url"])
+    item = {**{f: o.get(f) for f in ("titulo", "url", "fonte", "preco", "area_m2")}, "titulo": titulo_limpo(o)}
+    ss.discarded = [item] + [d for d in ss.discarded if d["url"] != o["url"]]
+    discard_add(item)
+    if any(chave_anuncio(c["url"]) == k for c in ss.cart):
+        ss.cart = [c for c in ss.cart if chave_anuncio(c["url"]) != k]
+        cart_save(ss.cart)
+
+
+def restore(o):
+    """Desfaz o descarte: o anúncio pode voltar a aparecer."""
+    k = chave_anuncio(o["url"])
+    for d in [d for d in ss.discarded if chave_anuncio(d["url"]) == k]:
+        discard_remove(d["url"])
+    ss.discarded = [d for d in ss.discarded if chave_anuncio(d["url"]) != k]
+
+
+def nao_descartados(itens):
+    fora = {chave_anuncio(d["url"]) for d in ss.discarded}
+    return [o for o in itens if chave_anuncio(o["url"]) not in fora]
 
 
 def refresh_rates(provider, model):
@@ -549,7 +575,8 @@ with box:
             st.markdown(prompt)
         with st.chat_message("assistant"):
             state = {
-                "user_msg": prompt, "history": list(ss.messages), "profile": dict(ss.profile), "top3": ss.top3, "cart": list(ss.cart),
+                "user_msg": prompt, "history": list(ss.messages), "profile": dict(ss.profile), "top3": nao_descartados(ss.top3),
+                "cart": list(ss.cart), "descartados": list(ss.discarded),
                 "provider": provider, "model": model.strip() or DEFAULT_MODELS[provider],
                 "cidade_default": cidade, "sites": sites or list(SITES)[:3], "attempt": 0,
                 "native_fb": native_fb or motor == "IA (busca nativa)", "native_used": False, "engines": engines,
@@ -593,16 +620,29 @@ with right:
 
     with tab_res:
         with st.container(height=H):
-            if not ss.top3:
-                st.markdown('<div class="empty">As 3 melhores opções aparecerão aqui.</div>', unsafe_allow_html=True)
+            visiveis = nao_descartados(ss.top3)
+            if not visiveis:
+                _vazio = ("Você descartou todas as opções desta busca. Faça uma nova busca para ver outras." if ss.top3
+                          else "As 3 melhores opções aparecerão aqui.")
+                st.markdown(f'<div class="empty">{_vazio}</div>', unsafe_allow_html=True)
             fin = ss.profile.get("finalidade")
             in_cart = {c["url"] for c in ss.cart}
-            for i, o in enumerate(ss.top3, 1):
+            for i, o in enumerate(visiveis, 1):
                 st.markdown(card_html(i, o, fin), unsafe_allow_html=True)
                 _k = cart_key(o["url"])
                 ss[_k] = o["url"] in in_cart  # mantém o checkbox sincronizado com o carrinho
                 st.checkbox("🛒 Guardar no carrinho", key=_k, on_change=toggle_cart, args=(_k, o))
+                st.button("🚫 Descartar", key=f"desc_{_k}", on_click=discard, args=(o,), use_container_width=True,
+                          help="Tira este imóvel do resultado. Ele não volta nas próximas buscas.")
                 st.write("")
+            if ss.discarded:
+                with st.expander(f"🚫 Descartados ({len(ss.discarded)})"):
+                    st.caption("Não aparecem em novas buscas, assim como os imóveis do carrinho. Restaure para que possam voltar.")
+                    for d in ss.discarded:
+                        st.markdown(f"[{htmllib.escape(titulo_limpo(d))}]({d['url']}) · {d.get('fonte') or ''} · "
+                                    f"{brl(d['preco']) if d.get('preco') else 'preço não informado'}")
+                        st.button("Restaurar", key=f"rest_{cart_key(d['url'])}", on_click=restore, args=(d,),
+                                  use_container_width=True)
 
     with tab_cart:
         with st.container(height=H):
@@ -718,7 +758,7 @@ with right:
                 with t[3]:
                     st.json([{k: v for k, v in c.items() if k != "trecho"} for c in s["cands"]], expanded=False)
                 with t[4]:
-                    st.caption("Links descartados e o motivo (listagem, área abaixo do mínimo, preço, fora do ar).")
+                    st.caption("Links descartados e o motivo (listagem, área abaixo do mínimo, preço, fora do ar, já no carrinho ou descartado por você).")
                     st.dataframe(s["dropped"], use_container_width=True)
                 with t[5]:
                     st.json({"perfil": s["profile"], "intent": s["intent"], "faltando": s["missing"],

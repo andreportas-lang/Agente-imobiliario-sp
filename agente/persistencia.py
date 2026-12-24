@@ -1,4 +1,4 @@
-"""Persistência do carrinho, da conversa, do histórico de buscas e do uso (custos) em banco.
+"""Persistência do carrinho, dos imóveis descartados, da conversa, do histórico de buscas e do uso (custos) em banco.
 
 Backend escolhido pelos secrets/variáveis de ambiente:
   DATABASE_URL = "postgresql://..."  → Postgres (ex.: Supabase; use a connection string do pooler)
@@ -26,6 +26,9 @@ MAX_RUNS = 500
 _SCHEMA = [
     """CREATE TABLE IF NOT EXISTS carrinho (
         usuario TEXT NOT NULL, url TEXT NOT NULL, pos INTEGER NOT NULL, dados TEXT NOT NULL, criado_em REAL NOT NULL,
+        PRIMARY KEY (usuario, url))""",
+    """CREATE TABLE IF NOT EXISTS descartados (
+        usuario TEXT NOT NULL, url TEXT NOT NULL, dados TEXT NOT NULL, criado_em REAL NOT NULL,
         PRIMARY KEY (usuario, url))""",
     """CREATE TABLE IF NOT EXISTS mensagens (
         id {pk}, usuario TEXT NOT NULL, ts REAL NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL)""",
@@ -175,6 +178,36 @@ def cart_save(items, usuario=USUARIO):
         return True
     except Exception:
         return False  # o carrinho continua valendo na sessão (use o CSV para guardar)
+
+
+# ---------------------------------------------------------------------------
+# Imóveis descartados pelo usuário
+# ---------------------------------------------------------------------------
+def discard_load(usuario=USUARIO):
+    """Descartados mais recentes primeiro."""
+    try:
+        rows = db().run("SELECT dados FROM descartados WHERE usuario = ? ORDER BY criado_em DESC", (usuario,), fetch=True)
+        return [json.loads(r[0]) for r in rows]
+    except Exception:
+        return []
+
+
+def discard_add(item, usuario=USUARIO):
+    try:
+        db().run("INSERT INTO descartados (usuario, url, dados, criado_em) VALUES (?, ?, ?, ?) "
+                 "ON CONFLICT (usuario, url) DO UPDATE SET dados = excluded.dados, criado_em = excluded.criado_em",
+                 (usuario, item["url"], json.dumps(item, ensure_ascii=False), time.time()))
+        return True
+    except Exception:
+        return False  # o descarte continua valendo na sessão
+
+
+def discard_remove(url, usuario=USUARIO):
+    try:
+        db().run("DELETE FROM descartados WHERE usuario = ? AND url = ?", (usuario, url))
+        return True
+    except Exception:
+        return False
 
 
 # ---------------------------------------------------------------------------
