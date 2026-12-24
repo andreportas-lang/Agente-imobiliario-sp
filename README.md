@@ -2,7 +2,7 @@
 
 App em Python que funciona como um corretor virtual. O usuário informa **bairro, valor e tamanho** do imóvel (e, opcionalmente, quartos, vagas, pet etc.). O agente busca anúncios em portais (QuintoAndar, Loft, Viva Real, Tamaras, ZAP, Imovelweb, Chaves na Mão, OLX, Pilar Homes, Thura e outros que encontrar na web) e devolve as **3 opções mais aderentes**, com link direto para o anúncio.
 
-O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido em **Ajustes**.
+O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido em **Ajustes**. A escolha fica gravada; na primeira visita, o app usa o provedor que tiver chave configurada.
 
 ---
 
@@ -239,6 +239,7 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 
 | Sintoma | O que fazer |
 |---|---|
+| "A IA não respondeu" | Falta a chave do provedor, ela foi recusada, o crédito acabou ou o modelo não está disponível (o aviso diz qual). Enquanto isso, o app lê bairro, valor e tamanho sem IA e escolhe pela ordem do ranking. Corrija em *Ajustes* |
 | Erro 401 | Chave recusada. Use *Diagnóstico das chaves* > *Testar chaves*; confira se a chave é do projeto certo e se há variável de ambiente antiga no Codespaces |
 | Resposta vazia da IA | O modelo gastou os tokens "pensando". Veja Ajustes > Diagnóstico > LLM (motivo da parada) e aumente `max_tokens` ou troque o modelo |
 | `DDGSException: No results found` | Significa busca vazia (não é falha de rede). O app tenta variantes mais simples da busca e, se nada vier, aciona o fallback de busca nativa. Veja Ajustes > Diagnóstico, abas Descartados e Buscas |

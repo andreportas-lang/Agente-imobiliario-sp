@@ -311,11 +311,11 @@ def usage_load():
 
 def _usage_cfg_write(d, u):
     d.tx([("INSERT INTO uso_cfg (chave, valor) VALUES (?, ?) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor",
-           (k, json.dumps(u.get(k, {}), ensure_ascii=False))) for k in ("budget", "since")])
+           (k, json.dumps(u.get(k, {}), ensure_ascii=False))) for k in ("budget", "since", "ia")])
 
 
 def usage_save(u):
-    """Grava saldo informado e início do contador por provedor (as consultas entram por usage_add_run)."""
+    """Grava saldo informado, início do contador e escolha de provedor/modelo de IA (as consultas entram por usage_add_run)."""
     try:
         _usage_cfg_write(db(), u)
     except Exception:

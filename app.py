@@ -133,8 +133,32 @@ def test_key(provider):
 # Só campos simples podem usar o prefixo aj_ (botões e tabelas editáveis não aceitam valor gravado).
 for _k in [k for k in ss if str(k).startswith("aj_")]:
     ss[_k] = ss[_k]
+CHAVES_IA = {"OpenAI": "OPENAI_API_KEY", "Claude": "ANTHROPIC_API_KEY"}
+
+
+def ia_inicial():
+    """Provedor e modelo no início da sessão: a última escolha gravada; sem chave dela, o provedor que tiver chave."""
+    escolha = usage_load().get("ia") or {}
+    for p, opcoes in MODEL_OPTIONS.items():
+        if escolha.get(f"aj_modelo_{p}") in opcoes + [OTHER]:
+            ss.setdefault(f"aj_modelo_{p}", escolha[f"aj_modelo_{p}"])
+            ss.setdefault(f"aj_modelo_id_{p}", str(escolha.get(f"aj_modelo_id_{p}") or ""))
+    com_chave = [p for p, k in CHAVES_IA.items() if secret(k)]
+    p = escolha.get("aj_provider")
+    return p if p in com_chave else (com_chave or ["OpenAI"])[0]
+
+
+def gravar_ia():
+    """Ao mudar provedor ou modelo em Ajustes: vale também nas próximas visitas."""
+    u = usage_load()
+    u["ia"] = {k: ss[k] for k in ss if k == "aj_provider" or str(k).startswith("aj_modelo_")}
+    usage_save(u)
+
+
+if "aj_provider" not in ss:
+    ss.aj_provider = ia_inicial()
 DOMINIOS_EDITAVEIS = ("Tamaras", "Pilar Homes", "Thura")
-for _k, _v in {"aj_provider": "OpenAI", "aj_cidade": "São Paulo", "aj_sites": list(SITES)[:5], "aj_motor": "Automático",
+for _k, _v in {"aj_cidade": "São Paulo", "aj_sites": list(SITES)[:5], "aj_motor": "Automático",
                "aj_nv": False, "aj_fb": True, "aj_coll_on": True, "aj_uf": "SP", "aj_glue": True, "aj_ddg": "auto",
                "aj_fx": 5.50, **{f"aj_dom_{n}": SITES[n] for n in DOMINIOS_EDITAVEIS}}.items():
     ss.setdefault(_k, _v)
@@ -819,13 +843,15 @@ def ajustes_gerais():
                        "Ligue se algum site bloquear a verificação e você quiser ver esses anúncios mesmo assim.")
     with b:
         st.header("Inteligência artificial", anchor=False)
-        st.radio("Provedor", ["OpenAI", "Claude"], horizontal=True, key="aj_provider")
+        st.radio("Provedor", ["OpenAI", "Claude"], horizontal=True, key="aj_provider", on_change=gravar_ia)
+        if not secret(CHAVES_IA[provider]):
+            st.warning(f"A chave da {provider} não está configurada (secret {CHAVES_IA[provider]}).")
         sel = st.selectbox(
-            "Modelo", MODEL_OPTIONS[provider] + [OTHER], key=f"aj_modelo_{provider}",
+            "Modelo", MODEL_OPTIONS[provider] + [OTHER], key=f"aj_modelo_{provider}", on_change=gravar_ia,
             format_func=lambda m: (f"{m} (US$ {PRICES[m][0]:g} / {PRICES[m][1]:g} por 1M)" if m in PRICES else m),
             help="Preços: entrada / saída por 1M de tokens. Modelos menores são mais baratos e rápidos.")
         if sel == OTHER:
-            st.text_input("ID do modelo", key=f"aj_modelo_id_{provider}", placeholder="cole o ID exato do modelo")
+            st.text_input("ID do modelo", key=f"aj_modelo_id_{provider}", on_change=gravar_ia, placeholder="cole o ID exato do modelo")
         st.toggle("Usar a busca da própria IA se faltarem opções", key="aj_fb",
                   help="Usada se o DuckDuckGo falhar ou faltarem opções. ~US$ 0,01 por busca + tokens.")
 
@@ -888,7 +914,7 @@ def ajustes_custos():
 
 def ajustes_diagnostico():
     st.header("Chaves", anchor=False)
-    for label, name in (("OpenAI", "OPENAI_API_KEY"), ("Claude", "ANTHROPIC_API_KEY")):
+    for label, name in CHAVES_IA.items():
         v, src = secret_info(name)
         st.write(f"**{label}:** " + (f"final `{v[-4:]}`, {len(v)} caracteres, fonte: {src}" if v else "não encontrada"))
     if st.button("Testar chaves"):
