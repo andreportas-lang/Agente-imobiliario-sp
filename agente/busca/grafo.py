@@ -11,6 +11,7 @@ from agente.busca.filtros import TIPO_QUERY, brl, canon_tipo, chave_anuncio, fin
 from agente.busca.web import fetch_meta, first_area, search_web, site_name
 from agente.config import AREA_TOL_DOWN, PRICE_TOL, SITES, SITE_PATH
 from agente.criterios import ler_criterios
+from agente.duplicados import mesmo_imovel, unificar
 from agente.infra import CACHE, cached, hint
 from agente.llm import falha_ia, llm, llm_web, num, parse_json
 from agente.motor import Graph
@@ -22,12 +23,27 @@ from agente.titulos import titulo_limpo
 JA_NO_CARRINHO, JA_DESCARTADO = "já está nos salvos", "descartado por você"
 
 
-def motivo_oculto(s, url):
-    """Motivo para não trazer o anúncio de novo (já está no carrinho ou foi descartado pelo usuário), ou ""."""
+def motivo_oculto(s, url, anuncio=None):
+    """Motivo para não trazer o anúncio de novo (já está no carrinho ou foi descartado pelo usuário), ou "".
+    Com os dados do anúncio, vale também para o mesmo imóvel publicado em outro portal."""
     if "ocultos" not in s:
         s["ocultos"] = {chave_anuncio(o.get("url")): m for m, itens in
                         ((JA_DESCARTADO, s.get("descartados")), (JA_NO_CARRINHO, s.get("cart"))) for o in itens or []}
-    return s["ocultos"].get(chave_anuncio(url), "")
+    motivo = s["ocultos"].get(chave_anuncio(url), "")
+    if motivo or not anuncio:
+        return motivo
+    fin = s["profile"].get("finalidade")
+    atual = {**anuncio, "finalidade": fin}
+    return next((m for m, itens in ((JA_DESCARTADO, s.get("descartados")), (JA_NO_CARRINHO, s.get("cart")))
+                 for o in itens or [] if mesmo_imovel(atual, o)), "")
+
+
+def sem_repetidos(s, cands):
+    """Um anúncio por imóvel; os repetidos entram no log de descartados com o link do que ficou."""
+    mantidos, repetidos = unificar(cands)
+    s["dropped"] += [{"url": c["url"], "motivo": f"mesmo imóvel de outro anúncio ({m['fonte']}): {m['url']}"}
+                     for c, m in repetidos]
+    return mantidos
 
 
 def n_extract(s):
@@ -126,7 +142,7 @@ def n_collect(s):
             continue
         city = it.pop("cidade_item", "")
         hood = it.pop("bairro_item", "")
-        why = motivo_oculto(s, it["url"])
+        why = motivo_oculto(s, it["url"], {**it, "bairro": hood})
         if why:  # fora daqui, não conta como opção boa: se faltarem novas, a busca continua nas outras fontes
             s["dropped"].append({"url": it["url"], "motivo": why})
             continue
@@ -297,7 +313,7 @@ def n_rank(s):
     for c in s["raw"].values():
         if c["url"] in seen_drop:
             continue  # já descartado em rodada anterior (evita o log repetido)
-        why = motivo_oculto(s, c["url"])
+        why = motivo_oculto(s, c["url"], c)
         if why:
             s["dropped"].append({"url": c["url"], "motivo": why})
             continue
@@ -324,6 +340,7 @@ def n_rank(s):
         c["score_base"] = c["score"]
         c["score"] += pontos_extras(c, p, s.get("cart"), s.get("user_msg", ""))
         cands.append(c)
+    cands = sem_repetidos(s, cands)  # antes do corte em 20, para a cópia não ocupar o lugar de outro imóvel
     proximidade.aplicar(diversify(cands), p, s)  # locais de referência; geocodifica os melhores primeiro
     s["cands"] = diversify(cands)[:20]
     nd = sum(1 for c in s["cands"] if c.get("direto"))
@@ -365,7 +382,7 @@ def n_enrich(s):
                 c["vagas"] = meta.get("vagas") or find_vagas(c["trecho"])
     keep = []
     for c in s["cands"]:  # reaplica os filtros com os dados novos (área/preço lidos da página)
-        why = motivo_oculto(s, c.get("url_final") or c["url"]) or reject_reason(c, p, final=True)
+        why = motivo_oculto(s, c.get("url_final") or c["url"], c) or reject_reason(c, p, final=True)
         if not why and not c.get("verificado") and not s.get("allow_unverified"):
             why = "não confirmado no ar (o site bloqueou a verificação)"
         if why:
@@ -376,7 +393,7 @@ def n_enrich(s):
                 proximidade.aplicar([c], p, s)  # a página pode ter revelado o endereço
             c["score"] = c.get("score", 0) + (3 if c.get("verificado") else 0)  # verificados primeiro
             keep.append(c)
-    s["cands"] = keep = diversify(keep)
+    s["cands"] = keep = diversify(sem_repetidos(s, keep))  # a página pode ter completado os dados
     ok = sum(1 for c in todo if "erro" not in c["meta"] and c["meta"].get("status", 0) < 400)
     ver = sum(1 for c in keep if c.get("verificado"))
     if not todo:
@@ -446,7 +463,7 @@ def n_select(s):
                     "tipo_detectado": main_tipo(set(c.get("tipos", []))), "tipo_flag": c.get("tipo_flag", ""),
                     "bairro": c.get("bairro_item") or p.get("bairro"), "estado": c.get("estado"),
                     "reforma_estimada": c.get("reforma_estimada"), "similaridade": c.get("similaridade"),
-                    "parecido_com": c.get("parecido_com"), "score_motivo": c.get("score_motivo", "")})
+                    "parecido_com": c.get("parecido_com"), "tambem_em": c.get("tambem_em") or [], "score_motivo": c.get("score_motivo", "")})
     s["top3"] = out
     return f"{len(out)} opções escolhidas"
 

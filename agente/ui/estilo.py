@@ -32,6 +32,9 @@ button[role="tab"]{min-height:44px}
 .preco{font-size:1.625rem;font-weight:700;line-height:1.15;letter-spacing:-.02em}
 .selo{margin-left:auto;font-size:.8125rem;font-weight:600;color:var(--acc);background:var(--soft);border-radius:6px;padding:.25rem .5rem}
 .nome{font-size:1rem;font-weight:600;line-height:1.35;margin:.4rem 0}
+.fonte{display:inline-flex;align-items:center;gap:.35rem;vertical-align:middle}
+.logo{width:18px;height:18px;border-radius:4px;flex:none;object-fit:cover}
+span.logo{display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:.75rem;font-weight:700}
 .dados{display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9375rem}
 .porque{font-size:.9375rem;line-height:1.45;color:var(--mut);margin:.4rem 0 0}
 .avisos{margin:.5rem 0 0;padding:.5rem .75rem;background:#FFF6E3;border-radius:8px;font-size:.875rem;line-height:1.45;color:#6B4700}

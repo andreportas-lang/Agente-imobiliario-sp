@@ -4,6 +4,7 @@ import html as htmllib
 from agente.busca.filtros import brl
 from agente.seguranca import foto_segura
 from agente.titulos import titulo_limpo
+from agente.ui.logos import fonte_html
 
 
 def money_html(v, fin):
@@ -82,7 +83,9 @@ def card_html(o, fin, selo=""):
         dados.append(_plural(o["quartos"], "quarto", "quartos"))
     if o.get("vagas") is not None:
         dados.append(_plural(o["vagas"], "vaga", "vagas"))
-    extras = [_e(o["fonte"]) + (", anúncio no ar" if o.get("verificado") else "")]
+    extras = [fonte_html(o["fonte"]) + (", anúncio no ar" if o.get("verificado") else "")]
+    if o.get("tambem_em"):
+        extras.append("também em " + _e(", ".join(o["tambem_em"])))
     if score:
         extras.append(f"{score}% de aderência")
     if o.get("similaridade"):
@@ -135,7 +138,7 @@ def salvo_html(o, melhor):
               ("Vagas", str(int(o["vagas"])) if o.get("vagas") is not None else "—", None, ""),
               ("Estado", _e(est or "—"), None, ""),
               ("Aderência", f"{int(o['aderencia'])}%" if o.get("aderencia") else "—", None, ""),
-              ("Site", _e(o.get("fonte") or "—"), None, "")]
+              ("Site", fonte_html(o.get("fonte")), None, "")]
     ficha = "".join(f'<div{" class=melhor" if v and melhor.get(c) == v else ""}><dt>{r}</dt><dd>{x}</dd></div>'
                     for r, x, v, c in linhas)
     return f'{foto_html(o)}<div class="nome">{_e(titulo_limpo(o))}</div><dl class="ficha">{ficha}</dl>'

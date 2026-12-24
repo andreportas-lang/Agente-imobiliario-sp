@@ -130,7 +130,8 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 - **Preço plausível:** ignora condomínio e IPTU ao extrair o valor; ignora valores incoerentes com a finalidade (ex.: preço de venda numa busca de aluguel).
 - **Sem valor ou área:** o card mostra "Não informado" ou "Não confirmada" e um aviso. A resposta do chat informa quantas opções vieram sem valor.
 - **Finalidade:** se o usuário não disser, é inferida pelo valor (até R$ 20 mil = aluguel; acima = compra) e isso é avisado na resposta.
-- **Sem repetição:** uma nova busca não traz imóveis que já estão nos salvos nem os que você descartou (botão *Descartar* no cartão); a resposta informa quantos ficaram de fora. A comparação usa o código do anúncio no portal, então vale mesmo se o preço ou o link mudar, e entre ZAP e Viva Real, que usam o mesmo código. O mesmo imóvel anunciado em outros portais tem outro código e ainda pode aparecer.
+- **Sem repetição:** uma nova busca não traz imóveis que já estão nos salvos nem os que você descartou (botão *Descartar* no cartão); a resposta informa quantos ficaram de fora. A comparação usa o código do anúncio no portal, então vale mesmo se o preço ou o link mudar, e entre ZAP e Viva Real, que usam o mesmo código. O mesmo imóvel em outro portal também é reconhecido quando rua, área e preço batem e quartos e vagas não divergem.
+- **Um anúncio por imóvel:** quando dois portais anunciam o mesmo imóvel (mesma rua e, se informado, mesmo número; área com até 3% e preço com até 5% de diferença; quartos e vagas sem divergência), o resultado mostra só um, o mais completo (no ar, com foto, mais dados, menor preço), e diz "também em …". Sem rua, área ou preço, os dois aparecem, para não esconder um imóvel diferente (`agente/duplicados.py`).
 - Todos os descartes, com o motivo, aparecem em **Ajustes > Diagnóstico**, aba Descartados.
 
 ### Locais de referência e perguntas de refinamento
@@ -164,7 +165,7 @@ Quatro páginas, no menu do topo. O tema (cores, fonte, cantos) fica em `.stream
 **Histórico:** buscas concluídas, com as opções de cada uma; *Ver resultado* mostra de novo os cartões.
 
 **Ajustes** (valem enquanto a sessão estiver aberta)
-- **Geral:** cidade padrão, sites (por padrão, os 5 primeiros), anúncios não verificados, provedor e modelo de IA (a opção *Outro (digitar ID)* aceita qualquer modelo) e fallback de busca nativa.
+- **Geral:** cidade padrão, sites (por padrão, QuintoAndar, Loft, Viva Real, Tamaras e Pilar Homes), anúncios não verificados, provedor e modelo de IA (a opção *Outro (digitar ID)* aceita qualquer modelo) e fallback de busca nativa.
 - **Portais:** leitura direta dos portais, API glue de ZAP/Viva Real (experimental), UF padrão, tabela de **modelos de URL de busca** por site (dá para incluir Tamaras e Thura colando a URL de uma busca e trocando bairro/cidade pelos placeholders `{bairro_slug}`, `{cidade_slug}`, `{uf}`, `{aluguel_venda}` etc.), endereços dos sites e **atores Apify**.
 - **Custos:** custo e tempo da última consulta, acumulado do provedor, saldo estimado, limite de uso da API, preços por 1M de tokens, cotação e saldo informado.
 - **Diagnóstico:** origem e teste das chaves; motor de busca (*Automático*, DuckDuckGo, motores com chave ou *IA (busca nativa)*); testes dos buscadores e da leitura dos portais; e os detalhes da última busca: erros, passos do grafo, chamadas de IA, buscas, candidatos, descartados com motivo e coletores.

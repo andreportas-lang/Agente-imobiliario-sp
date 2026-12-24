@@ -69,7 +69,7 @@ from agente.busca.coleta import run_collectors
 from agente.busca.filtros import brl, chave_anuncio
 from agente.busca.grafo import LABELS, build_graph
 from agente.busca.web import DDG_CFG, ENGINE_KEYS, http_get, test_engines
-from agente.config import APIFY_DEFAULT_INPUT, DEFAULT_MODELS, MODEL_OPTIONS, OTHER, PAGE_COLLECTORS_DEFAULT, PRICES, SITES
+from agente.config import APIFY_DEFAULT_INPUT, DEFAULT_MODELS, MODEL_OPTIONS, OTHER, PAGE_COLLECTORS_DEFAULT, PRICES, SITES, SITES_PADRAO
 from agente.eficiencia import compute_eff
 from agente.infra import CACHE, cached, hint, secret, secret_info
 from agente.llm import llm, llm_web, parse_json
@@ -158,7 +158,7 @@ def gravar_ia():
 if "aj_provider" not in ss:
     ss.aj_provider = ia_inicial()
 DOMINIOS_EDITAVEIS = ("Tamaras", "Pilar Homes", "Thura")
-for _k, _v in {"aj_cidade": "São Paulo", "aj_sites": list(SITES)[:5], "aj_motor": "Automático",
+for _k, _v in {"aj_cidade": "São Paulo", "aj_sites": list(SITES_PADRAO), "aj_motor": "Automático",
                "aj_nv": False, "aj_fb": True, "aj_coll_on": True, "aj_uf": "SP", "aj_glue": True, "aj_ddg": "auto",
                "aj_fx": 5.50, **{f"aj_dom_{n}": SITES[n] for n in DOMINIOS_EDITAVEIS}}.items():
     ss.setdefault(_k, _v)
@@ -210,7 +210,7 @@ def item_para_salvar(o):
     pf = ss.profile
     item = {f: o.get(f) for f in ("titulo", "endereco", "proximidade", "fonte", "preco", "area_m2", "quartos", "vagas",
                                   "aderencia", "motivo", "url", "foto", "tipo_detectado", "tipo_flag", "verificado",
-                                  "preco_origem", "preco_busca", "trecho", "bairro", "reforma_estimada", "estado")}
+                                  "preco_origem", "preco_busca", "trecho", "bairro", "reforma_estimada", "estado", "tambem_em")}
     item["bairro"] = item["bairro"] or pf.get("bairro")
     return {**item, "finalidade": pf.get("finalidade"), "salvo_em": time.strftime("%d/%m %H:%M"),
             "busca": f"{pf.get('bairro', '')}/{pf.get('cidade', '')} · {pf.get('finalidade', '')}"}
@@ -233,7 +233,8 @@ def remover_salvo(url):
 def discard(o):
     """Callback do botão Descartar: tira do resultado e dos salvos; as próximas buscas não trazem mais o anúncio."""
     k = chave_anuncio(o["url"])
-    item = {**{f: o.get(f) for f in ("titulo", "url", "fonte", "preco", "area_m2")}, "titulo": titulo_limpo(o)}
+    campos = ("titulo", "url", "fonte", "preco", "area_m2", "endereco", "quartos", "vagas", "tipo_detectado")
+    item = {**{f: o.get(f) for f in campos}, "titulo": titulo_limpo(o), "finalidade": ss.profile.get("finalidade")}
     ss.discarded = [item] + [d for d in ss.discarded if d["url"] != o["url"]]
     discard_add(item)
     if any(chave_anuncio(c["url"]) == k for c in ss.cart):
@@ -593,7 +594,7 @@ def processar(prompt, perfil_botao):
             "user_msg": prompt, "history": list(ss.messages), "profile": dict(ss.profile), "top3": nao_descartados(ss.top3),
             "cart": list(ss.cart), "descartados": list(ss.discarded),
             "provider": provider, "model": MODELO,
-            "cidade_default": ss.aj_cidade, "sites": ss.aj_sites or list(SITES)[:3], "attempt": 0,
+            "cidade_default": ss.aj_cidade, "sites": ss.aj_sites or SITES_PADRAO, "attempt": 0,
             "native_fb": ss.aj_fb or motor == "IA (busca nativa)", "native_used": False, "engines": list(engines),
             "allow_unverified": ss.aj_nv, "coll_cfg": coletores_cfg(), "collect_log": [], "apify_items": 0,
             "perfil_botao": perfil_botao, "ratelimit": {}, "raw": {}, "dropped": [], "cands": [], "queries": [],
