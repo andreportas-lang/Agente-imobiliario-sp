@@ -62,8 +62,9 @@ def test_dominio_parecido_e_esquema_perigoso_nao_sao_anuncio():
 
 
 def test_card_escapa_html_e_omite_link_perigoso():
-    h = card_html(1, {"titulo": "<script>alert(1)</script> casa", "fonte": "<b>x", "url": "javascript:alert(1)"}, "comprar")
-    assert "<script" not in h and "<b>x" not in h and "javascript:" not in h
+    h = card_html({"titulo": "<script>alert(1)</script> casa", "fonte": "<b>x", "url": "javascript:alert(1)",
+                   "foto": "javascript:alert(1)", "endereco": '"><img src=x onerror=alert(1)>'}, "comprar")
+    assert "<script" not in h and "<b>x" not in h and "javascript:" not in h and "<img" not in h
 
 
 def test_modelo_de_url_nao_acessa_atributos():
@@ -109,7 +110,7 @@ def test_senha_de_acesso(monkeypatch, tmp_path):
     monkeypatch.setenv("APP_PASSWORD", "senha-correta")
     monkeypatch.setattr("time.sleep", lambda s: None)
     at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=60).run()
-    assert not at.exception and not at.sidebar.radio and not at.chat_input
+    assert not at.exception and len(at.text_input) == 1 and not at.chat_input
     at.text_input[0].input("errada")
     at.button[0].click().run()
     assert at.error and not at.chat_input

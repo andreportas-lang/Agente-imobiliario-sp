@@ -1,5 +1,6 @@
 """Buscadores web (DuckDuckGo, Serper, Tavily, SearXNG, Brave) e leitura de anúncios."""
 import concurrent.futures as cf
+import html as htmllib
 import json
 import re
 import requests
@@ -9,7 +10,7 @@ from urllib.parse import urlparse
 from agente.busca.filtros import AREA_RE, find_vagas, first_price, is_listing_url, norm
 from agente.config import SITES, UA
 from agente.infra import secret
-from agente.seguranca import MAX_BYTES, dominio_confere, redigir, seguir
+from agente.seguranca import MAX_BYTES, dominio_confere, foto_segura, redigir, seguir
 
 
 def first_area(text):
@@ -26,7 +27,7 @@ def site_name(url):
     return host
 
 
-DDG_CFG = {"backend": "auto", "proxy": None}  # ajustado pela barra lateral / secrets (DDG_PROXY)
+DDG_CFG = {"backend": "auto", "proxy": None}  # ajustado na página Ajustes / secrets (DDG_PROXY)
 ENGINE_KEYS = {"Serper (Google)": "SERPER_API_KEY", "Tavily": "TAVILY_API_KEY", "SearXNG": "SEARXNG_URL",
                "Brave Search": "BRAVE_API_KEY"}
 
@@ -223,6 +224,8 @@ def fetch_meta(url):
     html = r.text[:900_000]
     title = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
     desc = re.search(r'<meta[^>]+(?:og:description|name="description")[^>]+content="([^"]+)"', html, re.I)
+    foto = re.search(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"', html, re.I)
+    out["foto"] = foto_segura(htmllib.unescape(foto.group(1))) if foto else ""
     out["title"] = (title.group(1).strip() if title else "")[:160]
     out["desc"] = (desc.group(1).strip() if desc else "")[:300]
     head = f"{out['title']} {out['desc']}"
@@ -280,9 +283,9 @@ def test_engines():
         t0 = time.perf_counter()
         try:
             res = fn()
-            out = ("✅ ok" if res or name.startswith("Conexão") else "⚠️ respondeu vazio"), len(res or []), ""
+            out = ("ok" if res or name.startswith("Conexão") else "respondeu vazio"), len(res or []), ""
         except Exception as e:
-            out = "❌ falhou", 0, f"{type(e).__name__}: {redigir(e)[:110]}"
+            out = "falhou", 0, f"{type(e).__name__}: {redigir(e)[:110]}"
         return {"Teste": name, "Status": out[0], "Resultados": out[1], "ms": round((time.perf_counter() - t0) * 1000), "Erro": out[2]}
 
     with cf.ThreadPoolExecutor(max_workers=4) as ex:

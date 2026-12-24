@@ -21,7 +21,7 @@ import sys
 import threading
 import time
 
-st.set_page_config(page_title="Agente Imobiliário", page_icon="🏠", layout="wide")
+st.set_page_config(page_title="Agente Imobiliário", page_icon="assets/icone.svg", layout="wide")
 
 
 @st.cache_resource
@@ -37,7 +37,10 @@ def recarregar_modulos_antigos():
     """
     with _trava_modulos():
         pacote = sys.modules.get("agente")
-        if pacote is None or (hasattr(pacote, "VERSAO") and pacote.VERSAO == pacote.versao()):
+        if pacote is None:  # importa com a trava: outra sessão não pode ver o pacote pela metade e descartá-lo
+            import agente  # noqa: F401
+            return
+        if hasattr(pacote, "VERSAO") and pacote.VERSAO == pacote.versao():
             return
         for nome in [n for n in sys.modules if n == "agente" or n.startswith("agente.")]:
             sys.modules.pop(nome, None)
@@ -46,7 +49,18 @@ def recarregar_modulos_antigos():
 
 recarregar_modulos_antigos()
 
-from agente.ui.acesso import exigir_senha
+from agente.ui.acesso import exigir_senha, liberado
+from agente.ui.estilo import CSS
+
+st.markdown(CSS, unsafe_allow_html=True)
+st.logo("assets/marca.svg", size="large")
+# As páginas são funções definidas mais abaixo (por isso o lambda). A navegação vem antes da senha para que um link
+# direto, como /salvos, caia na tela de acesso.
+PG_BUSCAR = st.Page(lambda: pagina_buscar(), title="Buscar", url_path="buscar", default=True)
+PG_SALVOS = st.Page(lambda: pagina_salvos(), title="Salvos", url_path="salvos")
+PG_HISTORICO = st.Page(lambda: pagina_historico(), title="Histórico", url_path="historico")
+PG_AJUSTES = st.Page(lambda: pagina_ajustes(), title="Ajustes", url_path="ajustes")
+pagina = st.navigation([PG_BUSCAR, PG_SALVOS, PG_HISTORICO, PG_AJUSTES], position="top" if liberado() else "hidden")
 
 COM_SENHA = exigir_senha()  # antes de tudo: sem a senha, nada é lido do banco nem exibido
 
@@ -63,17 +77,15 @@ from agente.pagamento import BANKS_DEFAULT, CONS_DEFAULT, RATES_DATE_DEFAULT, pa
 from agente.persistencia import (backend, cart_key, cart_load, cart_save, discard_add, discard_load,
                                  discard_remove, messages_add, messages_clear,
                                  messages_load, search_add, search_list, usage_add_run, usage_load, usage_save)
-from agente.ui.cards import card_html, money_html
-from agente.ui.estilo import CSS
+from agente.ui.cards import card_html, m2_de, melhores, money_html, salvo_html, selos
 from agente.ui.formatacao import brl2, secs, tiles, usd
 from agente.seguranca import csv_seguro, md, redigir, sem_imagens, url_segura
 from agente.sugestoes import sugestoes
 from agente.titulos import titulo_limpo
 
 # ----------------------------------------------------------------------------
-# Interface
+# Estado da sessão
 # ----------------------------------------------------------------------------
-H = 560  # altura fixa e igual para conversa e painel direito (ambos com scroll próprio)
 ss = st.session_state
 if "messages" not in ss:  # 1ª execução da sessão: retoma conversa e última busca gravadas no banco
     ss.messages = messages_load()
@@ -87,7 +99,7 @@ ss.setdefault("discarded", discard_load())
 
 
 def nomes_limpos(itens):
-    """Corrige nomes gravados antes (carrinho e histórico) com texto interno da página ou códigos."""
+    """Corrige nomes gravados antes (salvos e histórico) com texto interno da página ou códigos."""
     return [{**o, "titulo": titulo_limpo(o)} for o in itens]
 
 
@@ -109,164 +121,93 @@ def test_key(provider):
             import anthropic
 
             anthropic.Anthropic(api_key=secret("ANTHROPIC_API_KEY")).models.list(limit=1)
-        return "✅ chave válida"
+        return "chave válida"
     except Exception as e:
-        return f"❌ {type(e).__name__}: {redigir(e)[:200]}{hint(e)}"
+        return f"{type(e).__name__}: {redigir(e)[:200]}{hint(e)}"
 
 
-with st.sidebar:
-    st.header("⚙️ Configurações")
-    if not COM_SENHA:
-        st.warning("🔓 App sem senha: quem tiver o link usa suas chaves de IA e vê seus dados. "
-                   "Defina `APP_PASSWORD` nos secrets.")
-    provider = st.radio("Provedor de IA", ["OpenAI", "Claude"], horizontal=True)
-    _sel = st.selectbox(
-        "Modelo", MODEL_OPTIONS[provider] + [OTHER], key=f"modelsel_{provider}",
-        format_func=lambda m: (f"{m}  ·  US$ {PRICES[m][0]:g} / {PRICES[m][1]:g} por 1M" if m in PRICES else m),
-        help="Preços: entrada / saída por 1M de tokens. Modelos menores são mais baratos e rápidos.")
-    model = (st.text_input("ID do modelo", key=f"modelcustom_{provider}", placeholder="cole o ID exato do modelo")
-             if _sel == OTHER else _sel)
-    cidade = st.text_input("Cidade padrão", "São Paulo")
-    sites = st.multiselect("Sites", list(SITES), default=list(SITES)[:5])
-    if len(sites) > 4:
-        st.caption("ℹ️ Com mais de 4 sites, as buscas são agrupadas em lotes de 3 para evitar bloqueio do DuckDuckGo.")
-    _keyed = [n for n, k in ENGINE_KEYS.items() if secret(k)]
-    motor = st.selectbox("Motor de busca", ["Automático", "DuckDuckGo"] + _keyed + ["IA (busca nativa)"],
-                         help="Automático: motores com chave primeiro, depois o DuckDuckGo. "
-                              "IA (busca nativa): pula o DuckDuckGo e usa a busca da própria IA (paga por busca).")
-    engines = [] if motor == "IA (busca nativa)" else ((_keyed + ["DuckDuckGo"]) if motor == "Automático" else [motor])
-    _left = CACHE.get("ddg_down_until", 0) - time.time()
-    if _left > 0 and "DuckDuckGo" in engines:
-        st.warning(f"⏸ DuckDuckGo pausado por ~{int(_left // 60) + 1} min (falhou há pouco); usando a busca nativa da IA.")
-        if st.button("Reativar DuckDuckGo agora", use_container_width=True):
-            CACHE.pop("ddg_down_until", None)
-            st.rerun()
-    if not _keyed:
-        st.caption("Dica: `TAVILY_API_KEY` (créditos mensais grátis) ou `SERPER_API_KEY` (cota inicial grátis) nos secrets "
-                   "deixam a busca complementar bem mais estável que o DuckDuckGo.")
-    with st.expander("🏗️ Coletores diretos (portais)", expanded=False):
-        import pandas as _pd
+# ----------------------------------------------------------------------------
+# Ajustes: valem em todas as páginas
+# ----------------------------------------------------------------------------
+# O Streamlit apaga o valor de um campo quando a página dele sai da tela. Regravar a chave a cada execução o mantém.
+# Só campos simples podem usar o prefixo aj_ (botões e tabelas editáveis não aceitam valor gravado).
+for _k in [k for k in ss if str(k).startswith("aj_")]:
+    ss[_k] = ss[_k]
+DOMINIOS_EDITAVEIS = ("Tamaras", "Pilar Homes", "Thura")
+for _k, _v in {"aj_provider": "OpenAI", "aj_cidade": "São Paulo", "aj_sites": list(SITES)[:5], "aj_motor": "Automático",
+               "aj_nv": False, "aj_fb": True, "aj_coll_on": True, "aj_uf": "SP", "aj_glue": True, "aj_ddg": "auto",
+               "aj_fx": 5.50, **{f"aj_dom_{n}": SITES[n] for n in DOMINIOS_EDITAVEIS}}.items():
+    ss.setdefault(_k, _v)
 
-        coll_on = st.toggle("Ler os portais diretamente (recomendado)", value=True, key="coll_on",
-                            help="Lê a página de busca de cada portal: dezenas de anúncios atuais por consulta, com preço e "
-                                 "área. Com 8+ opções boas, o buscador e o fallback pago nem são usados.")
-        coll_uf = st.text_input("UF padrão", "SP", max_chars=2, key="coll_uf",
-                                help="Usada quando a cidade não está na lista interna (capitais e grandes cidades já são reconhecidas).")
-        glue_on = st.toggle("ZAP e Viva Real via API interna (experimental)", value=True, key="glue_on",
-                            help="Costuma ser bloqueada em servidores de nuvem (Cloudflare). Se falhar, use o Apify abaixo.")
-        ss.setdefault("coll_pages", _pd.DataFrame([{"Site": k, "Modelo de URL de busca": v}
-                                                   for k, v in PAGE_COLLECTORS_DEFAULT.items()]))
-        pages_df = st.data_editor(ss.coll_pages, num_rows="dynamic", hide_index=True, use_container_width=True,
-                                  key="ed_pages", column_config={"Site": st.column_config.SelectboxColumn(options=list(SITES))})
-        st.caption("Placeholders: {bairro_slug} {cidade_slug} {uf} {UF} {estado} {alugar_comprar} {aluguel_venda} "
-                   "{para_alugar_a_venda}. Para Tamaras, Pilar Homes e Thura: abra uma busca no site, copie a URL e "
-                   "troque bairro/cidade pelos placeholders.")
-        st.markdown("**Apify** (opcional, pago por anúncio; contorna bloqueios com proxies residenciais)")
-        st.caption("Token (secret APIFY_TOKEN): " + ("configurado" if secret("APIFY_TOKEN") else "não configurado"))
-        ss.setdefault("coll_apify", _pd.DataFrame([{"Site": k, "Ator": "", "Input (JSON)": APIFY_DEFAULT_INPUT}
-                                                   for k in ("ZAP Imóveis", "Viva Real", "QuintoAndar")]))
-        apify_df = st.data_editor(ss.coll_apify, num_rows="dynamic", hide_index=True, use_container_width=True,
-                                  key="ed_apify", column_config={"Site": st.column_config.SelectboxColumn(options=list(SITES))})
-        st.caption("Ator no formato usuario/nome-do-ator (escolha um na Apify Store). Adapte o Input ao formato do ator; "
-                   "aceita os mesmos placeholders e {search_url} (o modelo de URL do site, já preenchido).")
-        _apify_cfg = {}
-        for _, _r in apify_df.fillna("").iterrows():
-            if str(_r["Ator"]).strip():
-                _apify_cfg[_r["Site"]] = {"actor": str(_r["Ator"]).strip(), "input": str(_r["Input (JSON)"]).strip()}
-        coll_cfg = {"on": coll_on, "uf": (coll_uf or "sp").lower(), "glue_on": glue_on,
-                    "pages": {str(_r["Site"]): str(_r["Modelo de URL de busca"]).strip()
-                              for _, _r in pages_df.fillna("").iterrows() if str(_r["Modelo de URL de busca"]).strip()},
-                    "apify": _apify_cfg, "apify_on": bool(secret("APIFY_TOKEN"))}
-        st.caption("⚖️ Ler páginas de portais pode contrariar os termos de uso deles. Use para consulta pessoal; "
-                   "o app guarda os resultados em cache por 1 hora para não repetir acessos.")
-    with st.expander("🌐 Domínios dos sites"):
-        for _n in ("Tamaras", "Pilar Homes", "Thura"):
-            _d = st.text_input(_n, SITES[_n], key=f"dom_{_n}")
-            SITES[_n] = re.sub(r"/.*$", "", re.sub(r"^(https?://)?(www\.)?", "", _d.strip().lower())) or SITES[_n]
-        st.caption("O domínio da Thura não foi verificado por mim. Se a busca não achar nada nos sites, confirme o endereço oficial.")
-    mostrar_nv = st.toggle("Mostrar anúncios não verificados", value=False,
-                           help="Desligado: só aparecem anúncios confirmados no ar (evita links de imóveis já vendidos/alugados). "
-                                "Ligue se algum site bloquear a verificação e você quiser ver esses anúncios mesmo assim.")
-    native_fb = st.toggle("Fallback: busca nativa da IA", value=True,
-                          help="Usada se o DuckDuckGo falhar ou faltarem opções. ~US$ 0,01 por busca + tokens.")
-    if st.button("🗑️ Nova conversa", use_container_width=True,
-                 help="Apaga a conversa gravada. O carrinho, os descartados e o histórico de buscas continuam."):
-        messages_clear()
-        ss.messages, ss.profile, ss.top3, ss.last_state = [], {}, [], None
-        st.rerun()
-    with st.expander("🔎 Diagnóstico de busca"):
-        DDG_CFG["backend"] = st.selectbox("Backend do DuckDuckGo", ["auto", "duckduckgo", "bing", "brave", "google", "yahoo", "mojeek"],
-                                          help="Se um backend funcionar no teste abaixo e o auto não, escolha-o aqui.")
-        DDG_CFG["proxy"] = secret("DDG_PROXY")
-        st.caption("Proxy (secret DDG_PROXY): " + ("configurado" if DDG_CFG["proxy"] else "não configurado"))
-        if st.button("Testar buscas agora", use_container_width=True):
-            with st.spinner("Testando..."):
-                _df, _ver = test_engines()
-            st.caption(f"Biblioteca ddgs: {_ver}")
-            st.dataframe(_df, hide_index=True, use_container_width=True)
-        if st.button("Testar coletores diretos", use_container_width=True,
-                     help="Consulta de exemplo nos sites marcados: Pinheiros, São Paulo, compra, 80 m², até R$ 3 milhões."):
-            with st.spinner("Lendo os portais..."):
-                _items, _log, _ = run_collectors({"bairro": "Pinheiros", "cidade": "São Paulo", "valor_max": 3_000_000,
-                                                  "area_m2": 80, "finalidade": "comprar"}, sites, coll_cfg)
-            if _log:
-                st.dataframe(_log, hide_index=True, use_container_width=True)
-                st.caption(f"{len(_items)} anúncios lidos no total.")
-            else:
-                st.info("Nenhum site marcado tem coletor configurado.")
-    with st.expander("💰 Custos e saldo"):
-        _m = model.strip() or DEFAULT_MODELS[provider]
-        _pi, _po = PRICES.get(_m, (0.0, 0.0))
-        pin = st.number_input("Preço entrada (US$/1M tokens)", min_value=0.0, value=float(_pi), step=0.01,
-                              format="%.3f", key=f"pin_{provider}_{_m}")
-        pout = st.number_input("Preço saída (US$/1M tokens)", min_value=0.0, value=float(_po), step=0.01,
-                               format="%.3f", key=f"pout_{provider}_{_m}")
-        if _m not in PRICES:
-            st.caption("⚠️ Modelo sem preço cadastrado: informe os valores acima para o custo ficar correto.")
-        fx = st.number_input("Cotação US$ → R$", min_value=0.0, value=5.50, step=0.05,
-                             help="Edite conforme a cotação do dia.")
-        _u = usage_load()
-        saldo = st.number_input(f"Saldo atual na {provider} (US$)", min_value=0.0, step=1.0,
-                                value=float(_u["budget"].get(provider, 0.0)),
-                                help="Copie do console de cobrança do provedor. O app desconta cada consulta a partir daí.")
-        if saldo != float(_u["budget"].get(provider, 0.0)):
-            _u["budget"][provider], _u["since"][provider] = saldo, time.time()
-            usage_save(_u)
-        if st.button("Zerar contador de gasto", use_container_width=True):
-            _u["since"][provider] = time.time()
-            usage_save(_u)
-            st.toast("Contador zerado")
-    with st.expander("🔑 Diagnóstico das chaves"):
-        for label, name, prov in (("OpenAI", "OPENAI_API_KEY", "OpenAI"), ("Claude", "ANTHROPIC_API_KEY", "Claude")):
-            v, src = secret_info(name)
-            st.write(f"**{label}:** " + (f"final `{v[-4:]}` · {len(v)} caracteres · fonte: {src}" if v
-                                         else "❌ não encontrada"))
-        if st.button("Testar chaves", use_container_width=True):
-            st.write("OpenAI:", test_key("OpenAI"))
-            st.write("Claude:", test_key("Claude"))
-        if st.button("Limpar cache de buscas", use_container_width=True):
-            CACHE.clear()
-            st.toast("Cache limpo")
+provider = ss.aj_provider
+ss.setdefault(f"aj_modelo_{provider}", MODEL_OPTIONS[provider][0])
+model = ss[f"aj_modelo_{provider}"]
+if model == OTHER:
+    model = ss.setdefault(f"aj_modelo_id_{provider}", "")
+MODELO = model.strip() or DEFAULT_MODELS[provider]
+for _k, _v in zip(("pin", "pout"), PRICES.get(MODELO, (0.0, 0.0))):
+    ss.setdefault(f"aj_{_k}_{provider}_{MODELO}", float(_v))
+pin, pout = ss[f"aj_pin_{provider}_{MODELO}"], ss[f"aj_pout_{provider}_{MODELO}"]
+fx = ss.aj_fx
+MOTORES_COM_CHAVE = [n for n, k in ENGINE_KEYS.items() if secret(k)]
+motor = ss.aj_motor
+if motor == "Automático":
+    engines = MOTORES_COM_CHAVE + ["DuckDuckGo"]
+else:
+    engines = [] if motor == "IA (busca nativa)" else [motor]
+for _n in DOMINIOS_EDITAVEIS:
+    SITES[_n] = re.sub(r"/.*$", "", re.sub(r"^(https?://)?(www\.)?", "", ss[f"aj_dom_{_n}"].strip().lower())) or SITES[_n]
+DDG_CFG["backend"], DDG_CFG["proxy"] = ss.aj_ddg, secret("DDG_PROXY")
 
-def toggle_cart(k, o):
-    """Callback do checkbox de cada card: adiciona/remove do carrinho e persiste."""
-    if ss.get(k):
-        if all(c["url"] != o["url"] for c in ss.cart):
-            pf = ss.profile
-            item = {f: o.get(f) for f in ("titulo", "endereco", "proximidade", "fonte", "preco", "area_m2", "quartos", "vagas", "aderencia", "motivo", "url",
-                                          "tipo_detectado", "tipo_flag", "verificado", "preco_origem", "preco_busca", "trecho",
-                                          "bairro", "reforma_estimada", "estado")}
-            item["bairro"] = item["bairro"] or pf.get("bairro")
-            item.update({"finalidade": pf.get("finalidade"), "salvo_em": time.strftime("%d/%m %H:%M"),
-                         "busca": f"{pf.get('bairro', '')}/{pf.get('cidade', '')} · {pf.get('finalidade', '')}"})
-            ss.cart.append(item)
+
+def tabelas_coletores():
+    """Tabelas de modelos de URL e de atores Apify, com as últimas edições feitas em Ajustes."""
+    import pandas as pd
+
+    if "tab_urls" not in ss:
+        ss.tab_urls = pd.DataFrame([{"Site": k, "Modelo de URL de busca": v} for k, v in PAGE_COLLECTORS_DEFAULT.items()])
+        ss.tab_apify = pd.DataFrame([{"Site": k, "Ator": "", "Input (JSON)": APIFY_DEFAULT_INPUT}
+                                     for k in ("ZAP Imóveis", "Viva Real", "QuintoAndar")])
+    return ss.tab_urls, ss.tab_apify
+
+
+def coletores_cfg():
+    urls, apify = tabelas_coletores()
+    return {"on": ss.aj_coll_on, "uf": (ss.aj_uf or "sp").lower(), "glue_on": ss.aj_glue,
+            "pages": {str(r["Site"]): str(r["Modelo de URL de busca"]).strip()
+                      for _, r in urls.fillna("").iterrows() if str(r["Modelo de URL de busca"]).strip()},
+            "apify": {r["Site"]: {"actor": str(r["Ator"]).strip(), "input": str(r["Input (JSON)"]).strip()}
+                      for _, r in apify.fillna("").iterrows() if str(r["Ator"]).strip()},
+            "apify_on": bool(secret("APIFY_TOKEN"))}
+
+
+def item_para_salvar(o):
+    """O anúncio do resultado com o contexto da busca, no formato gravado nos salvos e lido pela simulação."""
+    pf = ss.profile
+    item = {f: o.get(f) for f in ("titulo", "endereco", "proximidade", "fonte", "preco", "area_m2", "quartos", "vagas",
+                                  "aderencia", "motivo", "url", "foto", "tipo_detectado", "tipo_flag", "verificado",
+                                  "preco_origem", "preco_busca", "trecho", "bairro", "reforma_estimada", "estado")}
+    item["bairro"] = item["bairro"] or pf.get("bairro")
+    return {**item, "finalidade": pf.get("finalidade"), "salvo_em": time.strftime("%d/%m %H:%M"),
+            "busca": f"{pf.get('bairro', '')}/{pf.get('cidade', '')} · {pf.get('finalidade', '')}"}
+
+
+def alternar_salvo(o):
+    """Botão Salvar/Salvo de cada cartão: grava ou tira dos salvos."""
+    if any(c["url"] == o["url"] for c in ss.cart):
+        remover_salvo(o["url"])
     else:
-        ss.cart = [c for c in ss.cart if c["url"] != o["url"]]
+        ss.cart.append(item_para_salvar(o))
+        cart_save(ss.cart)
+
+
+def remover_salvo(url):
+    ss.cart = [c for c in ss.cart if c["url"] != url]
     cart_save(ss.cart)
 
 
 def discard(o):
-    """Callback do botão Descartar: tira do resultado e do carrinho; as próximas buscas não trazem mais o anúncio."""
+    """Callback do botão Descartar: tira do resultado e dos salvos; as próximas buscas não trazem mais o anúncio."""
     k = chave_anuncio(o["url"])
     item = {**{f: o.get(f) for f in ("titulo", "url", "fonte", "preco", "area_m2")}, "titulo": titulo_limpo(o)}
     ss.discarded = [item] + [d for d in ss.discarded if d["url"] != o["url"]]
@@ -346,7 +287,7 @@ def reforma_details(url):
 
 def reforma_ai(item, det):
     """Classifica o estado com a IA (descrição + até 4 fotos). Se as fotos falharem, tenta só com o texto."""
-    mini = {"provider": provider, "model": (model.strip() or DEFAULT_MODELS[provider]), "llm_log": [], "ratelimit": {},
+    mini = {"provider": provider, "model": MODELO, "llm_log": [], "ratelimit": {},
             "trace": [], "search_log": [], "top3": []}
     fotos = det.get("fotos", [])[:4]
     system, user = rf.llm_prompt(item.get("titulo"), f"{item.get('trecho') or ''} {det.get('descricao', '')}",
@@ -372,18 +313,18 @@ def reforma_ui(item, kx):
     import pandas as pd
 
     e = htmllib.escape
-    with st.expander("🔨 Reforma: estado do imóvel e custo", expanded=True):
+    with st.expander("Reforma: estado do imóvel e custo", expanded=True):
         det = ss.get(f"{kx}_ref_det") or {}
         b1, b2 = st.columns(2)
-        if b1.button("🔎 Ler descrição e fotos do anúncio", key=f"{kx}_ref_ler", use_container_width=True):
+        if b1.button("Ler descrição e fotos do anúncio", key=f"{kx}_ref_ler", width="stretch"):
             try:
                 with st.spinner("Abrindo o anúncio..."):
                     det, _ = cached("reforma:" + item["url"], lambda: reforma_details(item["url"]))
                 ss[f"{kx}_ref_det"] = det
             except Exception as ex:
                 st.warning(f"Não consegui abrir o anúncio ({type(ex).__name__}: {redigir(ex)[:120]}). Sigo com o texto da busca.")
-        if b2.button("🤖 Classificar com IA (texto + fotos)", key=f"{kx}_ref_ia", use_container_width=True,
-                     help="Usa o provedor escolhido na barra lateral. Fotos exigem modelo com visão e custam mais tokens."):
+        if b2.button("Classificar com IA (texto + fotos)", key=f"{kx}_ref_ia", width="stretch",
+                     help="Usa o provedor escolhido em Ajustes. Fotos exigem modelo com visão e custam mais tokens."):
             try:
                 with st.spinner("Analisando o estado do imóvel..."):
                     if not det:
@@ -416,10 +357,10 @@ def reforma_ui(item, kx):
             return 0.0, 0, False, {"on": False}
         pk = rf.packages(area, padrao, 1.0, cls["nivel"])
         st.dataframe(pd.DataFrame([{
-            "Pacote": p["pacote"] + (" ⭐ sugerido" if p["recomendado"] else ""), "R$/m²": brl(p["m2"]),
+            "Pacote": p["pacote"] + (" (sugerido)" if p["recomendado"] else ""), "R$/m²": brl(p["m2"]),
             "Faixa R$/m²": f"{brl(p['m2_min'])} a {brl(p['m2_max'])}", "Total estimado": brl(p["total"]),
             "Faixa total": f"{brl(p['total_min'])} a {brl(p['total_max'])}", "Prazo": f"~{p['semanas']} semanas",
-            "O que inclui": p["escopo"]} for p in pk]), hide_index=True, use_container_width=True)
+            "O que inclui": p["escopo"]} for p in pk]), hide_index=True, width="stretch")
         opts = ["Nenhuma"] + [p["pacote"] for p in pk]
         rec = next((i + 1 for i, p in enumerate(pk) if p["recomendado"]), 0)
         esc = st.radio("Incluir no comparativo de pagamento", opts, index=rec, horizontal=True, key=f"{kx}_ref_esc_{rec}")
@@ -447,7 +388,7 @@ def reforma_ui(item, kx):
         return p["total"], p["semanas"], no_cons, fp
 
 
-@st.dialog("💳 Avaliação de pagamento", width="large")
+@st.dialog("Avaliação de pagamento", width="large")
 def pay_dialog(item):
     import pandas as pd
 
@@ -455,7 +396,7 @@ def pay_dialog(item):
     kx = cart_key(item["url"])
     st.markdown(f"**{md(item['titulo'])}**  \n{md(item['fonte'])} · {md(item.get('busca', ''))}")
     if url_segura(item["url"]):
-        st.link_button("Abrir anúncio ↗", item["url"])
+        st.link_button("Ver anúncio", item["url"])
     if item.get("finalidade") == "alugar":
         st.info("Este imóvel é para **aluguel**. À vista, financiamento e consórcio se aplicam à compra.")
         if item.get("preco"):
@@ -475,7 +416,7 @@ def pay_dialog(item):
         return
     st.caption(f"Entrada = {entrada / preco * 100:.1f}% do valor do imóvel.")
 
-    with st.expander("⚙️ Premissas (editáveis)"):
+    with st.expander("Premissas (editáveis)"):
         a1, a2, a3 = st.columns(3)
         anos = a1.slider("Prazo do financiamento (anos)", 5, 35, 30, key="pay_anos")
         n_cons = a2.slider("Prazo do consórcio (meses)", 60, 240, 180, step=12, key="pay_ncons")
@@ -507,18 +448,18 @@ def pay_dialog(item):
     ss.setdefault("rates_banks", pd.DataFrame(BANKS_DEFAULT))
     ss.setdefault("rates_cons", pd.DataFrame(CONS_DEFAULT))
     ss.setdefault("rates_date", RATES_DATE_DEFAULT)
-    with st.expander(f"📊 Taxas de referência ({ss.rates_date})"):
-        if st.button("🔄 Atualizar taxas via web (IA)", help="Usa a busca nativa do provedor: ~US$ 0,01 por busca + tokens."):
+    with st.expander(f"Taxas de referência ({ss.rates_date})"):
+        if st.button("Atualizar taxas via web (IA)", help="Usa a busca nativa do provedor: ~US$ 0,01 por busca + tokens."):
             try:
                 with st.spinner("Pesquisando taxas atuais..."):
-                    eff = refresh_rates(provider, (model.strip() or DEFAULT_MODELS[provider]))
+                    eff = refresh_rates(provider, MODELO)
                 st.success(f"Taxas atualizadas. Custo da atualização: ~{usd(eff['cost_usd'])} ({brl2(eff['cost_usd'] * fx)}).".replace("&nbsp;", " "))
             except Exception as ex:
                 st.error(f"Não consegui atualizar: {type(ex).__name__}: {redigir(ex)[:200]}{hint(ex)}")
-        banks = st.data_editor(ss.rates_banks, num_rows="dynamic", hide_index=True, use_container_width=True, key="ed_banks",
+        banks = st.data_editor(ss.rates_banks, num_rows="dynamic", hide_index=True, width="stretch", key="ed_banks",
                                column_config={"Taxa a.a. (%)": st.column_config.NumberColumn(min_value=0.0, max_value=40.0,
                                                                                             step=0.01, format="%.2f")})
-        cons = st.data_editor(ss.rates_cons, num_rows="dynamic", hide_index=True, use_container_width=True, key="ed_cons",
+        cons = st.data_editor(ss.rates_cons, num_rows="dynamic", hide_index=True, width="stretch", key="ed_cons",
                               column_config={"Taxa adm. (%)": st.column_config.NumberColumn(min_value=0.0, max_value=40.0, step=0.1),
                                              "Prazo máx. (meses)": st.column_config.NumberColumn(min_value=12, max_value=300, step=12),
                                              "Fundo reserva (%)": st.column_config.NumberColumn(min_value=0.0, max_value=10.0, step=0.5)})
@@ -555,7 +496,7 @@ def pay_dialog(item):
         for r in sorted(rows, key=lambda r: r["Total"])])
     if not any(r.get("Economia") for r in rows):
         show = show.drop(columns=["Economia c/ amort."])
-    st.dataframe(show, hide_index=True, use_container_width=True)
+    st.dataframe(show, hide_index=True, width="stretch")
     st.bar_chart(pd.DataFrame({"Total pago (R$)": [r["Total"] for r in sorted(rows, key=lambda r: r["Total"])]},
                               index=[r["Opção"] for r in sorted(rows, key=lambda r: r["Total"])]), horizontal=True)
     st.caption("Total pago = entrada + parcelas + amortizações extras + tarifas + ITBI/escritura (se marcado) + reforma (se escolhida), em valores de hoje, sem reajustes "
@@ -565,300 +506,536 @@ def pay_dialog(item):
                "Confirme as condições com bancos e administradoras.")
 
 
-def remove_selected():
-    sel = set(ss.get("cart_rm", []))
-    ss.cart = [c for i, c in enumerate(ss.cart) if f"{i + 1}. {c['titulo'][:50]}" not in sel]
-    ss.cart_rm = []
-    cart_save(ss.cart)
-
-
-def clear_cart():
-    ss.cart, ss.cart_rm = [], []
-    cart_save([])
-
-
 def reopen_search(b):
     ss.profile, ss.top3 = dict(b["perfil"]), nomes_limpos(b["top3"])
 
 
-st.markdown(CSS, unsafe_allow_html=True)
-st.markdown('<div class="hero"><div class="logo">🏠</div><div><h1>Agente Imobiliário</h1>'
-            '<p>Informe bairro, valor e tamanho — busco as 3 melhores opções nos principais portais.</p></div></div>',
-            unsafe_allow_html=True)
-left, right = st.columns(2, gap="large")
+def limpar_salvos():
+    ss.cart = []
+    cart_save([])
 
-with left:
-    with st.tabs(["💬 Conversa"])[0]:
-        box = st.container(height=H)
-    prompt = st.chat_input("Ex.: apartamento em Pinheiros, até R$ 4.500, 60 m², perto do metrô Faria Lima")
-perfil_botao = {}
-if ss.get("pendente"):
-    _msg, _perfil = ss.pop("pendente")
-    if not prompt:
-        prompt, perfil_botao = _msg, _perfil
 
-with box:
-    if not ss.messages:
-        st.info("Informe **bairro**, **valor** e **tamanho** do imóvel. Quanto mais detalhes, melhor a busca.")
-    for m in ss.messages:
-        with st.chat_message(m["role"]):
-            st.markdown(sem_imagens(m["content"]))
+def nova_conversa():
+    messages_clear()
+    ss.messages, ss.profile, ss.top3, ss.last_state = [], {}, [], None
 
-    if prompt:
-        with st.chat_message("user"):
-            st.markdown(prompt)
-        with st.chat_message("assistant"):
-            state = {
-                "user_msg": prompt, "history": list(ss.messages), "profile": dict(ss.profile), "top3": nao_descartados(ss.top3),
-                "cart": list(ss.cart), "descartados": list(ss.discarded),
-                "provider": provider, "model": model.strip() or DEFAULT_MODELS[provider],
-                "cidade_default": cidade, "sites": sites or list(SITES)[:3], "attempt": 0,
-                "native_fb": native_fb or motor == "IA (busca nativa)", "native_used": False, "engines": engines,
-                "allow_unverified": mostrar_nv, "coll_cfg": coll_cfg, "collect_log": [], "apify_items": 0,
-                "perfil_botao": perfil_botao, "ratelimit": {}, "raw": {}, "dropped": [], "cands": [], "queries": [], "search_log": [], "llm_log": [],
-                "trace": [], "errors": [], "reply": "", "intent": "", "missing": [],
-            }
-            with st.status("Trabalhando...", expanded=False) as status:
-                _t0 = time.perf_counter()
-                build_graph().run(state, on_step=lambda n: status.update(label=LABELS.get(n, n) + "..."))
-                state["wall_ms"] = round((time.perf_counter() - _t0) * 1000)
-                status.update(label="Pronto", state="error" if state["errors"] else "complete", expanded=False)
-            st.markdown(sem_imagens(state["reply"]))
-        _new = [{"role": "user", "content": prompt}, {"role": "assistant", "content": state["reply"]}]
-        ss.messages += _new
-        messages_add(_new)
-        ss.profile = {k: v for k, v in state["profile"].items()}
-        if state["intent"] == "busca" and not state["missing"]:
-            ss.top3 = state["top3"]
-            search_add(prompt, ss.profile, ss.top3)
-        ss.last_state = state
-        ss.last_eff = compute_eff(state, pin, pout)
-        usage_add_run(ss.last_eff)
-        if state.get("ratelimit"):
-            ss.setdefault("rate", {})[state["provider"]] = state["ratelimit"]
 
-with left:  # depois do processamento, para usar o perfil e as opções já atualizados
-    _perguntas = sugestoes(ss.profile, ss.cart, ss.top3)
-    if _perguntas:
-        st.markdown("**Para refinar a próxima busca**")
-    for _i, _q in enumerate(_perguntas):
-        st.caption(_q["pergunta"])
-        if _q["opcoes"]:
-            for _col, _op in zip(st.columns(len(_q["opcoes"])), _q["opcoes"]):
-                _col.button(_op["rotulo"], key=f"sug_{_i}_{_op['rotulo']}", on_click=responder,
-                            args=(_op["mensagem"], _op["perfil"]), use_container_width=True)
+def vazio(titulo, texto):
+    st.markdown(f'<div class="vazio"><strong>{titulo}</strong>{texto}</div>', unsafe_allow_html=True)
 
-with right:
-    tab_res, tab_cart, tab_hist, tab_dbg, tab_eff = st.tabs(["🏘️ Resultado", "🛒 Carrinho", "🕘 Histórico", "🐞 Debug",
-                                                             "⚡ Eficiência"])
 
-    with tab_res:
-        with st.container(height=H):
-            visiveis = nao_descartados(ss.top3)
-            if not visiveis:
-                _vazio = ("Você descartou todas as opções desta busca. Faça uma nova busca para ver outras." if ss.top3
-                          else "As 3 melhores opções aparecerão aqui.")
-                st.markdown(f'<div class="empty">{_vazio}</div>', unsafe_allow_html=True)
-            fin = ss.profile.get("finalidade")
-            in_cart = {c["url"] for c in ss.cart}
-            for i, o in enumerate(visiveis, 1):
-                st.markdown(card_html(i, o, fin), unsafe_allow_html=True)
-                _k = cart_key(o["url"])
-                ss[_k] = o["url"] in in_cart  # mantém o checkbox sincronizado com o carrinho
-                st.checkbox("🛒 Guardar no carrinho", key=_k, on_change=toggle_cart, args=(_k, o))
-                st.button("🚫 Descartar", key=f"desc_{_k}", on_click=discard, args=(o,), use_container_width=True,
-                          help="Tira este imóvel do resultado. Ele não volta nas próximas buscas.")
-                st.write("")
-            if ss.discarded:
-                with st.expander(f"🚫 Descartados ({len(ss.discarded)})"):
-                    st.caption("Não aparecem em novas buscas, assim como os imóveis do carrinho. Restaure para que possam voltar.")
-                    for d in ss.discarded:
-                        st.markdown(f"[{md(titulo_limpo(d))}](<{url_segura(d['url'])}>) · {d.get('fonte') or ''} · "
-                                    f"{brl(d['preco']) if d.get('preco') else 'preço não informado'}")
-                        st.button("Restaurar", key=f"rest_{cart_key(d['url'])}", on_click=restore, args=(d,),
-                                  use_container_width=True)
+# ----------------------------------------------------------------------------
+# Página Buscar
+# ----------------------------------------------------------------------------
+EXEMPLOS = ["Apartamento para comprar em Pinheiros, até R$ 1,2 milhão, 70 m²",
+            "Apartamento para alugar na Vila Mariana, até R$ 4.500, 60 m², perto do metrô",
+            "Casa para comprar no Butantã, até R$ 1,5 milhão, 120 m², com 2 vagas"]
+TIPOS = ["apartamento", "casa", "casa de vila", "sobrado", "casa de condomínio", "cobertura", "studio/kitnet", "terreno"]
 
-    with tab_cart:
-        with st.container(height=H):
-            import pandas as pd
 
-            cart = ss.cart
-            st.markdown(f"##### Carrinho · {len(cart)} imóve{'l' if len(cart) == 1 else 'is'}")
-            if not cart:
-                st.markdown('<div class="empty">Marque “Guardar no carrinho” nos resultados para comparar depois.</div>',
-                            unsafe_allow_html=True)
-            else:
-                rows = []
-                for c in cart:
-                    pr, ar = c.get("preco"), c.get("area_m2")
-                    rows.append({"Imóvel": c["titulo"], "Site": c["fonte"], "Tipo": c.get("tipo_detectado") or "—",
-                                 "Preço": pr, "Área (m²)": ar, "R$/m²": round(pr / ar) if pr and ar else None,
-                                 "Quartos": c.get("quartos"), "Vagas": c.get("vagas"), "Aderência": c.get("aderencia"), "Busca": c.get("busca"),
-                                 "Salvo em": c.get("salvo_em"), "Link": c["url"]})
-                df = pd.DataFrame(rows)
-                esc = lambda t: htmllib.escape(str(t)[:38])
-                best = []
-                for lbl, col, fn in (("Menor preço", "Preço", min), ("Maior área", "Área (m²)", max),
-                                     ("Menor R$/m²", "R$/m²", min)):
-                    ok = [(r[col], r["Imóvel"]) for r in rows if r[col]]
-                    if ok:
-                        v, t = fn(ok, key=lambda x: x[0])
-                        val = money_html(v, None) if col != "Área (m²)" else f"{v}<small>m²</small>"
-                        best.append((lbl, val, esc(t)))
-                if best:
-                    st.markdown(tiles(best), unsafe_allow_html=True)
-                st.caption("Compare preços apenas entre imóveis da mesma finalidade (aluguel x venda), conforme a coluna Busca.")
-                ev = st.dataframe(df, hide_index=True, use_container_width=True, on_select="rerun",
-                                  selection_mode="single-row", key="cart_table", column_config={
-                    "Preço": st.column_config.NumberColumn(format="R$ %d"),
-                    "Área (m²)": st.column_config.NumberColumn(format="%d m²"),
-                    "R$/m²": st.column_config.NumberColumn(format="R$ %d"),
-                    "Aderência": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d%%"),
-                    "Link": st.column_config.LinkColumn("Link", display_text="Abrir ↗"),
-                })
-                sel = ev.selection.rows if ev else []
-                if sel and sel[0] < len(cart):
-                    _it = cart[sel[0]]
-                    if ss.get("pay_last") != _it["url"]:  # abre ao selecionar (e não reabre a cada rerun)
-                        ss.pay_last = _it["url"]
-                        pay_dialog(_it)
-                else:
-                    ss.pay_last = None
-                if st.button("💳 Avaliar pagamento do imóvel selecionado", disabled=not sel, use_container_width=True,
-                             key="btn_pay"):
-                    pay_dialog(cart[sel[0]])
-                if not sel:
-                    st.caption("Clique em uma linha da tabela para avaliar o pagamento (à vista, financiamento ou consórcio).")
-                m2 = [(f"{i + 1}. {r['Imóvel'][:22]}", r["R$/m²"]) for i, r in enumerate(rows) if r["R$/m²"]]
-                if len(m2) > 1:
-                    st.markdown("##### R$ por m²")
-                    st.bar_chart(pd.DataFrame({"R$/m²": [v for _, v in m2]}, index=[k for k, _ in m2]))
-                with st.expander("Ver os cartões dos imóveis"):
-                    for i, c in enumerate(cart, 1):
-                        st.markdown(card_html(i, c, c.get("finalidade")), unsafe_allow_html=True)
-                st.multiselect("Remover do carrinho", [f"{i + 1}. {c['titulo'][:50]}" for i, c in enumerate(cart)],
-                               key="cart_rm")
-                b1, b2 = st.columns(2)
-                b1.button("Remover selecionados", on_click=remove_selected, use_container_width=True,
-                          disabled=not ss.get("cart_rm"))
-                b2.button("Limpar carrinho", on_click=clear_cart, use_container_width=True)
-                st.download_button("⬇️ Baixar comparação (CSV)", df.map(csv_seguro).to_csv(index=False).encode("utf-8-sig"),
-                                   "carrinho_imoveis.csv", "text/csv", use_container_width=True)
+@st.dialog("Editar busca")
+def editar_busca():
+    pf = ss.profile
+    with st.form("form_busca", border=False):
+        fin = st.radio("Finalidade", ["comprar", "alugar"], index=int(pf.get("finalidade") == "alugar"), horizontal=True,
+                       format_func=str.capitalize)
+        a, b = st.columns(2)
+        bairro = a.text_input("Bairro", pf.get("bairro") or "")
+        cidade = b.text_input("Cidade", pf.get("cidade") or ss.aj_cidade)
+        valor = a.number_input("Valor máximo (R$)", min_value=0, value=int(pf.get("valor_max") or 0), step=1000)
+        area = b.number_input("Área mínima (m²)", min_value=0, value=int(pf.get("area_m2") or 0), step=5)
+        quartos = a.number_input("Quartos (0 = tanto faz)", 0, 10, min(int(pf.get("quartos") or 0), 10))
+        vagas = b.number_input("Vagas (0 = tanto faz)", 0, 10, min(int(pf.get("vagas") or 0), 10))
+        tipo = st.selectbox("Tipo", TIPOS, index=TIPOS.index(pf["tipo"]) if pf.get("tipo") in TIPOS else None,
+                            placeholder="Qualquer tipo")
+        if st.form_submit_button("Buscar de novo", type="primary", width="stretch"):
+            if not (bairro.strip() and cidade.strip() and valor and area):
+                st.error("Preencha bairro, cidade, valor e área.")
+                return
+            msg = (f"{(tipo or 'imóvel').capitalize()} para {fin} em {bairro.strip()}, {cidade.strip()}, até {brl(valor)}, "
+                   f"{area} m²" + (f", {quartos} quarto(s)" if quartos else "") + (f", {vagas} vaga(s)" if vagas else ""))
+            responder(msg, {"finalidade": fin, "bairro": bairro.strip(), "cidade": cidade.strip(), "valor_max": valor,
+                            "area_m2": area, "quartos": quartos or None, "vagas": vagas or None, "tipo": tipo,
+                            "_finalidade_inferida": False})
+            st.rerun()
 
-    with tab_hist:
-        with st.container(height=H):
-            hist = search_list(limit=30)
-            st.markdown(f"##### Buscas anteriores · {len(hist)}")
-            st.caption(f"Gravadas em {backend()}. Reabrir mostra de novo as 3 opções na aba Resultado.")
-            if not hist:
-                st.markdown('<div class="empty">As buscas concluídas ficam guardadas aqui.</div>', unsafe_allow_html=True)
-            for b in hist:
-                pf = b["perfil"]
-                quando = time.strftime("%d/%m %H:%M", time.localtime(b["ts"]))
-                resumo = " · ".join(str(x) for x in (pf.get("tipo"), pf.get("bairro"), pf.get("cidade"),
-                                                     pf.get("finalidade")) if x)
-                with st.expander(f"{quando} · {resumo or b['pergunta'][:60]} · {len(b['top3'])} opção(ões)"):
-                    st.caption(b["pergunta"])
-                    for o in b["top3"]:
-                        st.markdown(f"- [{md(titulo_limpo(o))}](<{url_segura(o['url'])}>) · "
-                                    f"{brl(o['preco']) if o.get('preco') else 'preço não informado'}")
-                    st.button("Reabrir no Resultado", key=f"reopen_{b['id']}", on_click=reopen_search, args=(b,))
 
-    with tab_dbg:
-        with st.container(height=H):
-            s = ss.last_state
-            if not s:
-                st.caption("Faça uma busca para ver o debug.")
-            else:
-                for e in s["errors"]:
-                    st.error(e)
-                t = st.tabs(["Grafo", "LLM", "Buscas", "Candidatos", "Descartados", "Estado", "Coletores"])
-                with t[6]:
-                    st.caption("Leitura direta dos portais (1ª fonte). Sites com 3+ anúncios aqui não passam pelo buscador.")
-                    st.dataframe(s.get("collect_log", []), use_container_width=True)
-                with t[0]:
-                    st.dataframe(s["trace"], use_container_width=True)
-                    st.caption(f"Tempo total: {sum(x['ms'] for x in s['trace'])} ms")
-                with t[1]:
-                    ws = sum(x.get("web_searches", 0) for x in s["llm_log"])
-                    st.caption(f"Tokens: in={sum(x['tokens_in'] for x in s['llm_log'])} "
-                               f"out={sum(x['tokens_out'] for x in s['llm_log'])} · "
-                               f"buscas nativas: {ws} (~US$ {ws * 0.01:.2f} em taxa de busca)")
-                    for x in s["llm_log"]:
-                        with st.expander(f"{x['nó']} · {x['modelo']} · {x['ms']} ms"):
-                            st.json(x)
-                with t[2]:
-                    st.dataframe(s["search_log"], use_container_width=True)
-                with t[3]:
-                    st.json([{k: v for k, v in c.items() if k != "trecho"} for c in s["cands"]], expanded=False)
-                with t[4]:
-                    st.caption("Links descartados e o motivo (listagem, área abaixo do mínimo, preço, fora do ar, já no carrinho ou descartado por você).")
-                    st.dataframe(s["dropped"], use_container_width=True)
-                with t[5]:
-                    st.json({"perfil": s["profile"], "intent": s["intent"], "faltando": s["missing"],
-                             "tentativas": s["attempt"], "native_usada": s["native_used"]}, expanded=False)
+def processar(prompt, perfil_botao):
+    """Roda o agente para uma mensagem, dentro da caixa da conversa, e grava o resultado."""
+    with st.chat_message("user"):
+        st.markdown(prompt)
+    with st.chat_message("assistant"):
+        state = {
+            "user_msg": prompt, "history": list(ss.messages), "profile": dict(ss.profile), "top3": nao_descartados(ss.top3),
+            "cart": list(ss.cart), "descartados": list(ss.discarded),
+            "provider": provider, "model": MODELO,
+            "cidade_default": ss.aj_cidade, "sites": ss.aj_sites or list(SITES)[:3], "attempt": 0,
+            "native_fb": ss.aj_fb or motor == "IA (busca nativa)", "native_used": False, "engines": list(engines),
+            "allow_unverified": ss.aj_nv, "coll_cfg": coletores_cfg(), "collect_log": [], "apify_items": 0,
+            "perfil_botao": perfil_botao, "ratelimit": {}, "raw": {}, "dropped": [], "cands": [], "queries": [],
+            "search_log": [], "llm_log": [], "trace": [], "errors": [], "reply": "", "intent": "", "missing": [],
+        }
+        with st.status("Trabalhando...", expanded=False) as status:
+            t0 = time.perf_counter()
+            build_graph().run(state, on_step=lambda n: status.update(label=LABELS.get(n, n) + "..."))
+            state["wall_ms"] = round((time.perf_counter() - t0) * 1000)
+            status.update(label="Pronto", state="error" if state["errors"] else "complete", expanded=False)
+        st.markdown(sem_imagens(state["reply"]))
+    novas = [{"role": "user", "content": prompt}, {"role": "assistant", "content": state["reply"]}]
+    ss.messages += novas
+    messages_add(novas)
+    ss.profile = dict(state["profile"])
+    if state["intent"] == "busca" and not state["missing"]:
+        ss.top3 = state["top3"]
+        search_add(prompt, ss.profile, ss.top3)
+    ss.last_state = state
+    ss.last_eff = compute_eff(state, pin, pout)
+    usage_add_run(ss.last_eff)
+    if state.get("ratelimit"):
+        ss.setdefault("rate", {})[state["provider"]] = state["ratelimit"]
 
-    with tab_eff:
-        with st.container(height=H):
-            import pandas as pd
 
-            e = ss.last_eff
-            st.markdown("##### Última consulta")
-            if not e:
-                st.markdown('<div class="empty">Faça uma busca para ver custo e tempo.</div>', unsafe_allow_html=True)
-            else:
-                st.markdown(tiles([
-                    ("Custo da consulta", usd(e["cost_usd"]), brl2(e["cost_usd"] * fx)),
-                    ("Tempo total", secs(e["wall_ms"]), f"{e['llm_calls']} chamada(s) de IA"),
-                    ("Tempo de busca", secs(e["busca_ms"]), "web + leitura dos anúncios"),
-                    ("Tokens", f"{e['tin'] + e['tout']:,}".replace(",", "."), f"{e['tin']:,} in · {e['tout']:,} out".replace(",", ".")),
-                    ("Busca nativa", f"{e['searches']}", usd(e["cost_search"]) + " em taxas"),
-                    ("Cache de buscas", f"{e['cache_hits']}/{e['ddg_queries']}", "queries sem custo/espera"),
-                ]), unsafe_allow_html=True)
-                st.caption(f"Modelo: {e['provider']} · {e['model']} · custo de tokens {usd(e['cost_tokens'])}".replace("&nbsp;", " "))
-                ph = e["phases"]
-                if ph:
-                    st.markdown("##### Onde o tempo foi gasto (ms)")
-                    st.bar_chart(pd.DataFrame({"ms": list(ph.values())}, index=list(ph.keys())), horizontal=True)
+def caixa_de_mensagem():
+    with st.container(key="caixa"):
+        st.chat_input("Bairro, valor e tamanho" if not ss.messages else "Peça um ajuste na busca", key="entrada")
 
-            _u = usage_load()
-            since = _u["since"].get(provider, 0)
-            _since_runs = [r for r in _u["runs"] if r["provider"] == provider and r["ts"] >= since]
-            runs = [r for r in _since_runs if r.get("kind") != "taxas"]
-            extra_taxas = sum(r["cost_usd"] for r in _since_runs if r.get("kind") == "taxas")
-            allp = [r for r in _u["runs"] if r["provider"] == provider]
-            st.markdown(f"##### Acumulado · {provider}")
-            if runs:
-                gasto = sum(r["cost_usd"] for r in runs) + extra_taxas
-                st.markdown(tiles([
-                    ("Consultas", f"{len(runs)}", f"{len(allp)} no histórico"),
-                    ("Gasto contabilizado", usd(gasto), brl2(gasto * fx)),
-                    ("Custo médio", usd(gasto / len(runs)), "por consulta"),
-                    ("Tempo médio", secs(sum(r["wall_ms"] for r in runs) / len(runs)), "por consulta"),
-                ]), unsafe_allow_html=True)
-                st.bar_chart(pd.DataFrame({"US$ por consulta": [r["cost_usd"] for r in runs[-20:]]}))
-            else:
-                gasto = extra_taxas
-                st.caption("Nenhuma consulta contabilizada para este provedor ainda.")
 
-            st.markdown(f"##### Saldo disponível · {provider}")
-            budget = float(_u["budget"].get(provider, 0.0))
-            if budget > 0:
-                resta = budget - gasto
-                st.markdown(tiles([
-                    ("Saldo estimado", usd(max(resta, 0)), brl2(max(resta, 0) * fx)),
-                    ("Saldo informado", usd(budget), "ponto de partida"),
-                    ("Consultas restantes", f"~{int(max(resta, 0) / (gasto / len(runs))):,}".replace(",", ".") if runs and gasto > 0 else "—",
-                     "pelo custo médio"),
-                ]), unsafe_allow_html=True)
-                if resta < budget * 0.1:
-                    st.warning("Saldo estimado abaixo de 10% do informado.")
-            else:
-                st.info("Informe seu saldo atual em **💰 Custos e saldo** (barra lateral). Até onde sei, OpenAI e "
-                        "Anthropic não expõem o saldo por chave de API: o app desconta o custo de cada consulta "
-                        "do valor que você informar. O saldo real fica no console de cobrança do provedor.")
-            rl = ss.get("rate", {}).get(provider)
-            if rl:
-                st.markdown("##### Limite de uso da API (janela atual)")
-                st.markdown(tiles([(k.capitalize(), str(v), "") for k, v in rl.items()]), unsafe_allow_html=True)
-                st.caption("Vem dos headers da última chamada; é o limite de taxa, não o saldo financeiro.")
+def perguntas():
+    """Perguntas de refinamento: a primeira à vista, as outras recolhidas."""
+    def mostra(i, q):
+        st.markdown(f"**{q['pergunta']}**" if q["opcoes"] else q["pergunta"])
+        if q["opcoes"]:
+            with st.container(horizontal=True, gap="small"):
+                for op in q["opcoes"]:
+                    st.button(op["rotulo"], key=f"sug_{i}_{op['rotulo']}", on_click=responder,
+                              args=(op["mensagem"], op["perfil"]))
+
+    qs = sorted(sugestoes(ss.profile, ss.cart, ss.top3), key=lambda q: not q["opcoes"])
+    if qs:
+        mostra(0, qs[0])
+    if len(qs) > 1:
+        with st.expander("Mais perguntas para refinar"):
+            for i, q in enumerate(qs[1:], 1):
+                mostra(i, q)
+
+
+def cartao(o, fin, selo):
+    """Uma opção do resultado, com as ações."""
+    k = cart_key(o["url"])
+    with st.container(key=f"card_{k}"):
+        st.markdown(card_html(o, fin, selo), unsafe_allow_html=True)
+        with st.container(horizontal=True, gap="small"):
+            if url_segura(o["url"]):
+                st.link_button("Ver anúncio", o["url"], type="primary")
+            if fin != "alugar" and st.button("Simular pagamento", key=f"sim_{k}"):
+                pay_dialog(item_para_salvar(o))
+            salvo = any(c["url"] == o["url"] for c in ss.cart)
+            st.button("Salvo" if salvo else "Salvar", key=f"salvar_{k}", on_click=alternar_salvo, args=(o,),
+                      icon=":material/check:" if salvo else None, help="Tirar dos salvos" if salvo else None)
+            st.button("Descartar", key=f"desc_{k}", on_click=discard, args=(o,), type="tertiary",
+                      help="Tira este imóvel do resultado. Ele não volta nas próximas buscas.")
+
+
+def resultados():
+    pf, visiveis = ss.profile, nao_descartados(ss.top3)
+    fin = pf.get("finalidade")
+    n = len(visiveis)
+    if visiveis:
+        st.title(f"{n} {'imóvel' if n == 1 else 'imóveis'}" + (f" para {fin}" if fin else "")
+                 + (f" na região de {md(pf['bairro'])}" if pf.get("bairro") else ""), anchor=False)
+    elif pf.get("bairro"):
+        st.title(f"Busca em {md(pf['bairro'])}", anchor=False)
+    crit = [f"Até {brl(pf['valor_max'])}" if pf.get("valor_max") else "", f"{int(pf['area_m2'])} m²" if pf.get("area_m2") else "",
+            str(pf.get("tipo") or "").capitalize(), f"{int(pf['quartos'])} quarto(s)" if pf.get("quartos") else "",
+            f"{int(pf['vagas'])} vaga(s)" if pf.get("vagas") else "",
+            f"Perto de {', '.join(pf['referencias'])}" if pf.get("referencias") else ""]
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        if any(crit):
+            st.markdown('<div class="criterios">' + "".join(f"<span>{htmllib.escape(c)}</span>" for c in crit if c) + "</div>",
+                        unsafe_allow_html=True, width="content")
+        if st.button("Editar busca", key="editar_busca"):
+            editar_busca()
+    if not visiveis:
+        if ss.top3:
+            vazio("Você descartou todas as opções", "Edite a busca para ver outras ou restaure um imóvel abaixo.")
+        elif ss.last_state and ss.last_state["intent"] == "busca" and not ss.last_state["missing"]:
+            vazio("Nenhum imóvel atende a esses critérios", "Tente aumentar o valor, reduzir a área ou mudar o bairro.")
+        else:
+            vazio("Seus resultados aparecem aqui", "Informe bairro, valor e tamanho para começar a busca.")
+    for o, selo in zip(visiveis, selos(visiveis)):
+        cartao(o, fin, selo)
+    if ss.discarded:
+        with st.expander(f"Descartados ({len(ss.discarded)})"):
+            st.caption("Não aparecem em novas buscas, assim como os imóveis salvos. Restaure para que possam voltar.")
+            for d in ss.discarded:
+                a, b = st.columns([4, 1], vertical_alignment="center")
+                a.markdown(f"[{md(titulo_limpo(d))}](<{url_segura(d['url'])}>), {md(d.get('fonte'))}, "
+                           f"{md(brl(d['preco'])) if d.get('preco') else 'preço não informado'}")
+                b.button("Restaurar", key=f"rest_{cart_key(d['url'])}", on_click=restore, args=(d,), width="stretch")
+
+
+def pagina_buscar():
+    prompt, perfil_botao = ss.get("entrada"), {}
+    if ss.get("pendente"):
+        msg, perfil = ss.pop("pendente")
+        if not prompt:
+            prompt, perfil_botao = msg, perfil
+
+    if not prompt and not ss.messages and not ss.top3:  # primeira visita: só a pergunta e exemplos
+        with st.container(key="inicio"):
+            st.title("Que imóvel você procura?", anchor=False)
+            st.markdown("Diga o bairro, o valor e o tamanho. O agente procura nos principais portais e traz as 3 melhores opções.")
+            caixa_de_mensagem()
+            st.markdown("**Exemplos**")
+            for i, ex in enumerate(EXEMPLOS):
+                st.button(ex, key=f"ex_{i}", on_click=responder, args=(ex, {}), width="stretch")
+    else:
+        with st.container(key="busca"):
+            esq, dir_ = st.columns([1, 2.6], gap="medium")
+        with esq, st.container(key="conversa"):
+            with st.container(key="historico_conversa", height=320, border=False, autoscroll=True):
+                for m in ss.messages:
+                    with st.chat_message(m["role"]):
+                        st.markdown(sem_imagens(m["content"]))
+                if prompt:
+                    with dir_:
+                        aviso = st.empty()
+                    with aviso.container():
+                        vazio("Trabalhando no seu pedido", "Uma busca nos portais pode levar até um minuto.")
+                    processar(prompt, perfil_botao)
+                    aviso.empty()
+            perguntas()  # depois do processamento, para usar o perfil e as opções já atualizados
+            caixa_de_mensagem()
+            st.button("Nova conversa", type="tertiary", on_click=nova_conversa,
+                      help="Apaga a conversa gravada. Os salvos, os descartados e o histórico de buscas continuam.")
+        with dir_:
+            resultados()
+    if not COM_SENHA:
+        st.caption("App sem senha: quem tiver o link usa suas chaves de IA e vê seus dados. Veja como proteger em Ajustes.")
+
+
+# ----------------------------------------------------------------------------
+# Página Salvos
+# ----------------------------------------------------------------------------
+def csv_salvos():
+    import pandas as pd
+
+    linhas = [{"Imóvel": c["titulo"], "Site": c["fonte"], "Tipo": c.get("tipo_detectado") or "—", "Preço": c.get("preco"),
+               "Área (m²)": c.get("area_m2"), "R$/m²": m2_de(c), "Quartos": c.get("quartos"), "Vagas": c.get("vagas"),
+               "Aderência": c.get("aderencia"), "Busca": c.get("busca"), "Salvo em": c.get("salvo_em"), "Link": c["url"]}
+              for c in ss.cart]
+    return pd.DataFrame(linhas).map(csv_seguro).to_csv(index=False).encode("utf-8-sig")
+
+
+def pagina_salvos():
+    n = len(ss.cart)
+    st.title("Salvos" if not n else f"{n} {'imóvel salvo' if n == 1 else 'imóveis salvos'}", anchor=False)
+    if not n:
+        vazio("Nenhum imóvel salvo", "Toque em Salvar em um resultado para comparar os imóveis aqui, lado a lado.")
+        if st.button("Ir para a busca", type="primary"):
+            st.switch_page(PG_BUSCAR)
+        return
+    with st.container(horizontal=True, gap="small"):
+        st.download_button("Baixar planilha (CSV)", csv_salvos(), "imoveis_salvos.csv", "text/csv")
+        with st.popover("Remover todos"):
+            st.write("Os imóveis salvos serão apagados.")
+            st.button("Apagar todos os salvos", type="primary", on_click=limpar_salvos)
+    grupos = [("Para comprar", [c for c in ss.cart if c.get("finalidade") != "alugar"]),
+              ("Para alugar", [c for c in ss.cart if c.get("finalidade") == "alugar"])]
+    for nome, itens in grupos:  # compara compra com compra e aluguel com aluguel
+        if not itens:
+            continue
+        if all(g[1] for g in grupos):
+            st.header(nome, anchor=False)
+        melhor = melhores(itens)
+        for i in range(0, len(itens), 3):
+            for col, c in zip(st.columns(3), itens[i:i + 3]):
+                k = cart_key(c["url"])
+                with col, st.container(key=f"salvo_{k}"):
+                    st.markdown(salvo_html(c, melhor), unsafe_allow_html=True)
+                    if c.get("finalidade") != "alugar" and st.button("Simular pagamento", key=f"pagar_{k}", type="primary",
+                                                                     width="stretch"):
+                        pay_dialog(c)
+                    if url_segura(c["url"]):
+                        st.link_button("Ver anúncio", c["url"], width="stretch")
+                    st.button("Remover", key=f"rem_{k}", type="tertiary", on_click=remover_salvo, args=(c["url"],),
+                              width="stretch")
+
+
+# ----------------------------------------------------------------------------
+# Página Histórico
+# ----------------------------------------------------------------------------
+def pagina_historico():
+    st.title("Buscas anteriores", anchor=False)
+    hist = search_list(limit=30)
+    if not hist:
+        vazio("Nenhuma busca ainda", "As buscas concluídas ficam guardadas aqui, com as opções encontradas.")
+        return
+    for b in hist:
+        pf = b["perfil"]
+        quando = time.strftime("%d/%m %H:%M", time.localtime(b["ts"]))
+        resumo = " ".join(str(x) for x in (str(pf.get("tipo") or "imóvel").capitalize(),
+                                           f"para {pf['finalidade']}" if pf.get("finalidade") else "",
+                                           f"em {pf['bairro']}" if pf.get("bairro") else "") if x)
+        n = len(b["top3"])
+        with st.expander(f"{md(resumo)}, {quando} ({n} {'opção' if n == 1 else 'opções'})"):
+            st.caption(md(b["pergunta"]))
+            for o in b["top3"]:
+                st.markdown(f"- [{md(titulo_limpo(o))}](<{url_segura(o['url'])}>), "
+                            f"{md(brl(o['preco'])) if o.get('preco') else 'preço não informado'}")
+            if st.button("Ver resultado", key=f"reopen_{b['id']}"):
+                reopen_search(b)
+                st.switch_page(PG_BUSCAR)
+
+
+# ----------------------------------------------------------------------------
+# Página Ajustes
+# ----------------------------------------------------------------------------
+def pagina_ajustes():
+    st.title("Ajustes", anchor=False)
+    if not COM_SENHA:
+        st.warning("App sem senha: quem tiver o link usa suas chaves de IA e vê seus dados. Defina `APP_PASSWORD` nos secrets.")
+    geral, portais, custos, diag = st.tabs(["Geral", "Portais", "Custos", "Diagnóstico"])
+    with geral:
+        ajustes_gerais()
+    with portais:
+        ajustes_portais()
+    with custos:
+        ajustes_custos()
+    with diag:
+        ajustes_diagnostico()
+
+
+def ajustes_gerais():
+    a, b = st.columns(2, gap="large")
+    with a:
+        st.header("Busca", anchor=False)
+        st.text_input("Cidade padrão", key="aj_cidade")
+        st.multiselect("Sites", list(SITES), key="aj_sites")
+        if len(ss.aj_sites) > 4:
+            st.caption("Com mais de 4 sites, as buscas são agrupadas em lotes de 3 para evitar bloqueio do DuckDuckGo.")
+        st.toggle("Mostrar anúncios não verificados", key="aj_nv",
+                  help="Desligado: só aparecem anúncios confirmados no ar (evita links de imóveis já vendidos/alugados). "
+                       "Ligue se algum site bloquear a verificação e você quiser ver esses anúncios mesmo assim.")
+    with b:
+        st.header("Inteligência artificial", anchor=False)
+        st.radio("Provedor", ["OpenAI", "Claude"], horizontal=True, key="aj_provider")
+        sel = st.selectbox(
+            "Modelo", MODEL_OPTIONS[provider] + [OTHER], key=f"aj_modelo_{provider}",
+            format_func=lambda m: (f"{m} (US$ {PRICES[m][0]:g} / {PRICES[m][1]:g} por 1M)" if m in PRICES else m),
+            help="Preços: entrada / saída por 1M de tokens. Modelos menores são mais baratos e rápidos.")
+        if sel == OTHER:
+            st.text_input("ID do modelo", key=f"aj_modelo_id_{provider}", placeholder="cole o ID exato do modelo")
+        st.toggle("Usar a busca da própria IA se faltarem opções", key="aj_fb",
+                  help="Usada se o DuckDuckGo falhar ou faltarem opções. ~US$ 0,01 por busca + tokens.")
+
+
+def ajustes_portais():
+    urls, apify = tabelas_coletores()
+    if "ed_pages" not in ss or "base_urls" not in ss:  # entrou na página: a tabela recomeça da última versão editada
+        ss.base_urls, ss.base_apify = urls, apify
+    st.header("Leitura direta dos portais", anchor=False)
+    st.toggle("Ler os portais diretamente (recomendado)", key="aj_coll_on",
+              help="Lê a página de busca de cada portal: dezenas de anúncios atuais por consulta, com preço e "
+                   "área. Com 8+ opções boas, o buscador e o fallback pago nem são usados.")
+    st.toggle("ZAP e Viva Real via API interna (experimental)", key="aj_glue",
+              help="Costuma ser bloqueada em servidores de nuvem (Cloudflare). Se falhar, use o Apify abaixo.")
+    st.text_input("UF padrão", max_chars=2, key="aj_uf", width=160,
+                  help="Usada quando a cidade não está na lista interna (capitais e grandes cidades já são reconhecidas).")
+    col_site = {"Site": st.column_config.SelectboxColumn(options=list(SITES))}
+    ss.tab_urls = st.data_editor(ss.base_urls, num_rows="dynamic", hide_index=True, width="stretch", key="ed_pages",
+                                 column_config=col_site)
+    st.caption("Placeholders: {bairro_slug} {cidade_slug} {uf} {UF} {estado} {alugar_comprar} {aluguel_venda} "
+               "{para_alugar_a_venda}. Para Tamaras, Pilar Homes e Thura: abra uma busca no site, copie a URL e "
+               "troque bairro/cidade pelos placeholders.")
+    st.caption("Ler páginas de portais pode contrariar os termos de uso deles. Use para consulta pessoal; "
+               "o app guarda os resultados em cache por 1 hora para não repetir acessos.")
+    st.header("Endereços dos sites", anchor=False)
+    for col, n in zip(st.columns(3), DOMINIOS_EDITAVEIS):
+        col.text_input(n, key=f"aj_dom_{n}")
+    st.caption("O domínio da Thura não foi verificado. Se a busca não achar nada nos sites, confirme o endereço oficial.")
+    st.header("Apify", anchor=False)
+    st.caption("Opcional, pago por anúncio; contorna bloqueios com proxies residenciais. Token (secret APIFY_TOKEN): "
+               + ("configurado." if secret("APIFY_TOKEN") else "não configurado."))
+    ss.tab_apify = st.data_editor(ss.base_apify, num_rows="dynamic", hide_index=True, width="stretch", key="ed_apify",
+                                  column_config=col_site)
+    st.caption("Ator no formato usuario/nome-do-ator (escolha um na Apify Store). Adapte o Input ao formato do ator; "
+               "aceita os mesmos placeholders e {search_url} (o modelo de URL do site, já preenchido).")
+
+
+def ajustes_custos():
+    painel_eficiencia()
+    st.header("Preços e saldo", anchor=False)
+    a, b = st.columns(2)
+    a.number_input("Preço entrada (US$/1M tokens)", min_value=0.0, step=0.01, format="%.3f", key=f"aj_pin_{provider}_{MODELO}")
+    b.number_input("Preço saída (US$/1M tokens)", min_value=0.0, step=0.01, format="%.3f", key=f"aj_pout_{provider}_{MODELO}")
+    if MODELO not in PRICES:
+        st.caption("Modelo sem preço cadastrado: informe os valores acima para o custo ficar correto.")
+    a.number_input("Cotação US$ para R$", min_value=0.0, step=0.05, key="aj_fx", help="Edite conforme a cotação do dia.")
+    u = usage_load()
+    saldo = b.number_input(f"Saldo atual na {provider} (US$)", min_value=0.0, step=1.0, key=f"saldo_{provider}",
+                           value=float(u["budget"].get(provider, 0.0)),
+                           help="Copie do console de cobrança do provedor. O app desconta cada consulta a partir daí.")
+    if saldo != float(u["budget"].get(provider, 0.0)):
+        u["budget"][provider], u["since"][provider] = saldo, time.time()
+        usage_save(u)
+        st.rerun()  # o painel acima usa o saldo
+    if st.button("Zerar contador de gasto"):
+        u["since"][provider] = time.time()
+        usage_save(u)
+        st.rerun()
+
+
+def ajustes_diagnostico():
+    st.header("Chaves", anchor=False)
+    for label, name in (("OpenAI", "OPENAI_API_KEY"), ("Claude", "ANTHROPIC_API_KEY")):
+        v, src = secret_info(name)
+        st.write(f"**{label}:** " + (f"final `{v[-4:]}`, {len(v)} caracteres, fonte: {src}" if v else "não encontrada"))
+    if st.button("Testar chaves"):
+        st.write("OpenAI:", test_key("OpenAI"))
+        st.write("Claude:", test_key("Claude"))
+    st.header("Motores de busca", anchor=False)
+    a, b = st.columns(2)
+    a.selectbox("Motor de busca", ["Automático", "DuckDuckGo"] + MOTORES_COM_CHAVE + ["IA (busca nativa)"], key="aj_motor",
+                help="Automático: motores com chave primeiro, depois o DuckDuckGo. "
+                     "IA (busca nativa): pula o DuckDuckGo e usa a busca da própria IA (paga por busca).")
+    b.selectbox("Backend do DuckDuckGo", ["auto", "duckduckgo", "bing", "brave", "google", "yahoo", "mojeek"], key="aj_ddg",
+                help="Se um backend funcionar no teste abaixo e o auto não, escolha-o aqui.")
+    pausa = CACHE.get("ddg_down_until", 0) - time.time()
+    if pausa > 0 and "DuckDuckGo" in engines:
+        st.warning(f"DuckDuckGo pausado por ~{int(pausa // 60) + 1} min (falhou há pouco); usando a busca nativa da IA.")
+        if st.button("Reativar DuckDuckGo agora"):
+            CACHE.pop("ddg_down_until", None)
+            st.rerun()
+    if not MOTORES_COM_CHAVE:
+        st.caption("Dica: `TAVILY_API_KEY` (créditos mensais grátis) ou `SERPER_API_KEY` (cota inicial grátis) nos secrets "
+                   "deixam a busca complementar bem mais estável que o DuckDuckGo.")
+    st.caption("Proxy (secret DDG_PROXY): " + ("configurado" if DDG_CFG["proxy"] else "não configurado"))
+    with st.container(horizontal=True, gap="small"):
+        testar_buscas = st.button("Testar buscas agora")
+        testar_portais = st.button("Testar leitura dos portais",
+                                   help="Consulta de exemplo nos sites marcados: Pinheiros, São Paulo, compra, 80 m², até R$ 3 milhões.")
+        if st.button("Limpar cache de buscas"):
+            CACHE.clear()
+            st.toast("Cache limpo")
+    if testar_buscas:
+        with st.spinner("Testando..."):
+            df, ver = test_engines()
+        st.caption(f"Biblioteca ddgs: {ver}")
+        st.dataframe(df, hide_index=True, width="stretch")
+    if testar_portais:
+        with st.spinner("Lendo os portais..."):
+            itens, log, _ = run_collectors({"bairro": "Pinheiros", "cidade": "São Paulo", "valor_max": 3_000_000,
+                                            "area_m2": 80, "finalidade": "comprar"}, ss.aj_sites, coletores_cfg())
+        if log:
+            st.dataframe(log, hide_index=True, width="stretch")
+            st.caption(f"{len(itens)} anúncios lidos no total.")
+        else:
+            st.info("Nenhum site marcado tem leitura direta configurada.")
+    st.header("Última busca", anchor=False)
+    st.caption(f"Dados gravados em {backend()}.")
+    painel_debug()
+
+
+def painel_debug():
+    """Erros, passos do grafo, chamadas de IA e anúncios descartados da última busca."""
+    s = ss.last_state
+    if not s:
+        st.caption("Faça uma busca para ver os detalhes técnicos.")
+    else:
+        for e in s["errors"]:
+            st.error(e)
+        t = st.tabs(["Grafo", "LLM", "Buscas", "Candidatos", "Descartados", "Estado", "Coletores"])
+        with t[6]:
+            st.caption("Leitura direta dos portais (1ª fonte). Sites com 3+ anúncios aqui não passam pelo buscador.")
+            st.dataframe(s.get("collect_log", []), width="stretch")
+        with t[0]:
+            st.dataframe(s["trace"], width="stretch")
+            st.caption(f"Tempo total: {sum(x['ms'] for x in s['trace'])} ms")
+        with t[1]:
+            ws = sum(x.get("web_searches", 0) for x in s["llm_log"])
+            st.caption(f"Tokens: in={sum(x['tokens_in'] for x in s['llm_log'])} "
+                       f"out={sum(x['tokens_out'] for x in s['llm_log'])} · "
+                       f"buscas nativas: {ws} (~US$ {ws * 0.01:.2f} em taxa de busca)")
+            for x in s["llm_log"]:
+                with st.expander(f"{x['nó']} · {x['modelo']} · {x['ms']} ms"):
+                    st.json(x)
+        with t[2]:
+            st.dataframe(s["search_log"], width="stretch")
+        with t[3]:
+            st.json([{k: v for k, v in c.items() if k != "trecho"} for c in s["cands"]], expanded=False)
+        with t[4]:
+            st.caption("Links descartados e o motivo (listagem, área abaixo do mínimo, preço, fora do ar, já nos salvos ou descartado por você).")
+            st.dataframe(s["dropped"], width="stretch")
+        with t[5]:
+            st.json({"perfil": s["profile"], "intent": s["intent"], "faltando": s["missing"],
+                     "tentativas": s["attempt"], "native_usada": s["native_used"]}, expanded=False)
+
+
+def painel_eficiencia():
+    """Custo e tempo da última consulta, acumulado e saldo."""
+    import pandas as pd
+
+    e = ss.last_eff
+    st.header("Última consulta", anchor=False)
+    if not e:
+        st.caption("Faça uma busca para ver custo e tempo.")
+    else:
+        st.markdown(tiles([
+            ("Custo da consulta", usd(e["cost_usd"]), brl2(e["cost_usd"] * fx)),
+            ("Tempo total", secs(e["wall_ms"]), f"{e['llm_calls']} chamada(s) de IA"),
+            ("Tempo de busca", secs(e["busca_ms"]), "web + leitura dos anúncios"),
+            ("Tokens", f"{e['tin'] + e['tout']:,}".replace(",", "."), f"{e['tin']:,} in · {e['tout']:,} out".replace(",", ".")),
+            ("Busca nativa", f"{e['searches']}", usd(e["cost_search"]) + " em taxas"),
+            ("Cache de buscas", f"{e['cache_hits']}/{e['ddg_queries']}", "queries sem custo/espera"),
+        ]), unsafe_allow_html=True)
+        st.caption(f"Modelo: {e['provider']} · {e['model']} · custo de tokens {usd(e['cost_tokens'])}".replace("&nbsp;", " "))
+        ph = e["phases"]
+        if ph:
+            st.markdown("##### Onde o tempo foi gasto (ms)")
+            st.bar_chart(pd.DataFrame({"ms": list(ph.values())}, index=list(ph.keys())), horizontal=True)
+
+    _u = usage_load()
+    since = _u["since"].get(provider, 0)
+    _since_runs = [r for r in _u["runs"] if r["provider"] == provider and r["ts"] >= since]
+    runs = [r for r in _since_runs if r.get("kind") != "taxas"]
+    extra_taxas = sum(r["cost_usd"] for r in _since_runs if r.get("kind") == "taxas")
+    allp = [r for r in _u["runs"] if r["provider"] == provider]
+    st.header(f"Acumulado na {provider}", anchor=False)
+    if runs:
+        gasto = sum(r["cost_usd"] for r in runs) + extra_taxas
+        st.markdown(tiles([
+            ("Consultas", f"{len(runs)}", f"{len(allp)} no histórico"),
+            ("Gasto contabilizado", usd(gasto), brl2(gasto * fx)),
+            ("Custo médio", usd(gasto / len(runs)), "por consulta"),
+            ("Tempo médio", secs(sum(r["wall_ms"] for r in runs) / len(runs)), "por consulta"),
+        ]), unsafe_allow_html=True)
+        st.bar_chart(pd.DataFrame({"US$ por consulta": [r["cost_usd"] for r in runs[-20:]]}))
+    else:
+        gasto = extra_taxas
+        st.caption("Nenhuma consulta contabilizada para este provedor ainda.")
+
+    st.header(f"Saldo disponível na {provider}", anchor=False)
+    budget = float(_u["budget"].get(provider, 0.0))
+    if budget > 0:
+        resta = budget - gasto
+        st.markdown(tiles([
+            ("Saldo estimado", usd(max(resta, 0)), brl2(max(resta, 0) * fx)),
+            ("Saldo informado", usd(budget), "ponto de partida"),
+            ("Consultas restantes", f"~{int(max(resta, 0) / (gasto / len(runs))):,}".replace(",", ".") if runs and gasto > 0 else "—",
+             "pelo custo médio"),
+        ]), unsafe_allow_html=True)
+        if resta < budget * 0.1:
+            st.warning("Saldo estimado abaixo de 10% do informado.")
+    else:
+        st.info("Informe seu saldo atual em **Preços e saldo**, abaixo. Até onde sei, OpenAI e "
+                "Anthropic não expõem o saldo por chave de API: o app desconta o custo de cada consulta "
+                "do valor que você informar. O saldo real fica no console de cobrança do provedor.")
+    rl = ss.get("rate", {}).get(provider)
+    if rl:
+        st.markdown("##### Limite de uso da API (janela atual)")
+        st.markdown(tiles([(k.capitalize(), str(v), "") for k, v in rl.items()]), unsafe_allow_html=True)
+        st.caption("Vem dos headers da última chamada; é o limite de taxa, não o saldo financeiro.")
+
+
+pagina.run()

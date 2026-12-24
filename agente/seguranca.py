@@ -1,7 +1,7 @@
 """Defesas do app: URLs não confiáveis (SSRF e links), segredos em mensagens de erro, textos externos na tela e CSV.
 
 Os endereços que o app abre vêm de fora: resultados de busca, anúncios, redirecionamentos e a tabela de URLs da
-barra lateral. Nenhum deles pode alcançar a rede interna do servidor (localhost, IPs privados, metadados de nuvem).
+página Ajustes. Nenhum deles pode alcançar a rede interna do servidor (localhost, IPs privados, metadados de nuvem).
 """
 import ipaddress
 import re
@@ -36,6 +36,14 @@ def url_segura(url):
     except ValueError:
         return ""
     return url if ok else ""
+
+
+def foto_segura(url):
+    """URL de foto que pode ir para a tela: https comum, e não a imagem genérica do portal; senão ""."""
+    url = url_segura(url)
+    if not url.lower().startswith("https://") or re.search(r"(?i)open-graph|logo|\.svg\b|/icons?/", url):
+        return ""
+    return url
 
 
 def dominio_confere(url, dominio):

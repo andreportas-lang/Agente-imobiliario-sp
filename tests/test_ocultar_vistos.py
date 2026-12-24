@@ -89,7 +89,7 @@ def test_nova_busca_nao_repete(monkeypatch):
     s2 = buscar(monkeypatch, ids, cart=[a], descartados=[{**b, "url": b["url"] + "?utm=x"}])
     urls = {o["url"] for o in s2["top3"]} | {x["url"] for x in s2["cands"]}
     assert len(s2["top3"]) == 3 and a["url"] not in urls and b["url"] not in urls and c["url"] in urls
-    assert "Não repeti 1 que já está no carrinho e 1 que você descartou" in s2["reply"]
+    assert "Não repeti 1 que já está nos seus salvos e 1 que você descartou" in s2["reply"]
 
 
 def test_sem_novas_opcoes_continua_nas_outras_fontes(monkeypatch):

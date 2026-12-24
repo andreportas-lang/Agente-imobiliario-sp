@@ -2,7 +2,7 @@
 
 App em Python que funciona como um corretor virtual. O usuário informa **bairro, valor e tamanho** do imóvel (e, opcionalmente, quartos, vagas, pet etc.). O agente busca anúncios em portais (QuintoAndar, Loft, Viva Real, Tamaras, ZAP, Imovelweb, Chaves na Mão, OLX, Pilar Homes, Thura e outros que encontrar na web) e devolve as **3 opções mais aderentes**, com link direto para o anúncio.
 
-O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido na barra lateral.
+O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido em **Ajustes**.
 
 ---
 
@@ -10,7 +10,7 @@ O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido na bar
 
 | Arquivo | Função |
 |---|---|
-| `app.py` | Interface Streamlit (barra lateral, conversa, abas e janela de pagamento) |
+| `app.py` | Interface Streamlit (páginas Buscar, Salvos, Histórico e Ajustes, e janela de pagamento) |
 | `agente/config.py` | Constantes: sites, modelos, preços, tolerâncias |
 | `agente/busca/` | `web.py` (buscadores e leitura de anúncios), `coleta.py` (coletores diretos, API glue, Apify), `filtros.py` (preço, área, tipo, descarte), `grafo.py` (nós do grafo) |
 | `agente/pagamento.py` | Cálculos de à vista, financiamento SAC/Price, consórcio, CET e comparativo. Sem Streamlit |
@@ -33,7 +33,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-**Senha de acesso** (recomendada em qualquer app publicado): sem ela, quem tiver o link usa suas chaves de IA e vê seu carrinho, conversa e histórico. Use uma senha longa, que não seja usada em outro lugar.
+**Senha de acesso** (recomendada em qualquer app publicado): sem ela, quem tiver o link usa suas chaves de IA e vê seus imóveis salvos, conversa e histórico. Use uma senha longa, que não seja usada em outro lugar.
 
 ```
 APP_PASSWORD = "uma-senha-longa"
@@ -57,7 +57,7 @@ BRAVE_API_KEY = "..."    # Brave Search API (confira o plano)
 DDG_PROXY = "http://usuario:senha@host:porta"   # proxy para o DuckDuckGo, se o IP do servidor estiver bloqueado
 ```
 
-**Banco de dados** (carrinho, conversa, histórico de buscas e custos):
+**Banco de dados** (salvos, conversa, histórico de buscas e custos):
 
 ```
 DATABASE_URL = "postgresql://usuario:senha@host:5432/postgres"  # Postgres/Supabase: os dados sobrevivem a reinícios
@@ -74,7 +74,7 @@ Se não houver secrets, o app tenta variáveis de ambiente com os mesmos nomes. 
 
 **Ordem das fontes (da mais eficiente para a mais cara):**
 1. **Coletores diretos:** o app lê a **página de busca do próprio portal** (QuintoAndar, Loft, Chaves na Mão, e qualquer outro site cuja URL de busca você cadastrar) e a API interna "glue" de ZAP e Viva Real. Cada consulta traz dezenas de anúncios atuais, já com preço e área, sem depender de buscador. Com 8 ou mais anúncios dentro dos critérios, o app **pula o buscador e o fallback pago**.
-2. **Apify** (opcional, `APIFY_TOKEN`): para portais que bloqueiam servidores de nuvem (ZAP e Viva Real usam Cloudflare). Você escolhe um ator da Apify Store e cadastra na barra lateral.
+2. **Apify** (opcional, `APIFY_TOKEN`): para portais que bloqueiam servidores de nuvem (ZAP e Viva Real usam Cloudflare). Você escolhe um ator da Apify Store e cadastra em **Ajustes > Portais**.
 3. **Buscadores** (só para os sites que os coletores não cobriram): Serper, Tavily, SearXNG, Brave e DuckDuckGo, nessa ordem no modo Automático.
 4. **Busca nativa da IA:** último recurso, paga por busca.
 
@@ -97,7 +97,7 @@ extract ──► (conversa) ──► answer ──► FIM
                          └─ caso contrário ─► compose ─► FIM  ◄────────────────────┘
 ```
 
-Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigável; o erro completo aparece na aba **Debug**.
+Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigável; o erro completo aparece em **Ajustes > Diagnóstico**.
 
 ### Nós
 
@@ -125,13 +125,13 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 - **Valor:** máximo = valor pedido + 10% (constante `PRICE_TOL`).
 - **Tipo de imóvel:** reconhece apartamento, casa, casa de vila, sobrado, casa de condomínio, cobertura, studio/kitnet e terreno. A busca usa o tipo pedido (sem tipo, busca "imóvel"). Anúncios de tipo diferente são descartados (ex.: apartamento numa busca por casa de vila). Se o anúncio indicar só "casa" (sem confirmar vila/sobrado/condomínio) ou não indicar o tipo, ele é mantido com um aviso no card.
 - **Cidade:** a cidade pedida precisa aparecer na URL, no título ou na descrição do anúncio. Senão é descartado como "cidade não confirmada".
-- **Anúncio fora do ar:** o app abre cada candidato e descarta o que deu 404/410, o que responde "200 OK" com mensagem de *página não encontrada/anúncio expirado/indisponível* e o que redireciona para uma página de busca ou home (comum em ZAP e Viva Real). Anúncios confirmados no ar recebem o selo ✅ e passam na frente no ranking. **Por padrão, anúncios que não puderam ser verificados (site bloqueou a checagem) ficam de fora** e a resposta informa quantos foram omitidos; a opção **Mostrar anúncios não verificados** na barra lateral os inclui, com aviso no card. Instalar o `curl_cffi` aumenta a chance de a verificação passar em sites que bloqueiam robôs.
+- **Anúncio fora do ar:** o app abre cada candidato e descarta o que deu 404/410, o que responde "200 OK" com mensagem de *página não encontrada/anúncio expirado/indisponível* e o que redireciona para uma página de busca ou home (comum em ZAP e Viva Real). Anúncios confirmados no ar aparecem como "anúncio no ar" e passam na frente no ranking. **Por padrão, anúncios que não puderam ser verificados (site bloqueou a checagem) ficam de fora** e a resposta informa quantos foram omitidos; a opção **Mostrar anúncios não verificados** em **Ajustes** os inclui, com aviso no card. Instalar o `curl_cffi` aumenta a chance de a verificação passar em sites que bloqueiam robôs.
 - **Preço atual:** o preço lido na página do anúncio tem prioridade sobre o do resultado de busca (que pode estar desatualizado). Ordem de confiança na página: dados estruturados (JSON-LD) > título/descrição > valor mais repetido nos dados JSON > corpo. Se o valor da busca diferir mais de 3% do da página, o card avisa ("a busca indicava R$ X; usei o valor atual da página"), e os filtros de valor são reaplicados com o preço corrigido. Preço que só veio da busca recebe um aviso de que pode estar desatualizado.
 - **Preço plausível:** ignora condomínio e IPTU ao extrair o valor; ignora valores incoerentes com a finalidade (ex.: preço de venda numa busca de aluguel).
 - **Sem valor ou área:** o card mostra "Não informado" ou "Não confirmada" e um aviso. A resposta do chat informa quantas opções vieram sem valor.
 - **Finalidade:** se o usuário não disser, é inferida pelo valor (até R$ 20 mil = aluguel; acima = compra) e isso é avisado na resposta.
-- **Sem repetição:** uma nova busca não traz imóveis que já estão no carrinho nem os que você descartou (botão *🚫 Descartar* no card); a resposta informa quantos ficaram de fora. A comparação usa o código do anúncio no portal, então vale mesmo se o preço ou o link mudar, e entre ZAP e Viva Real, que usam o mesmo código. O mesmo imóvel anunciado em outros portais tem outro código e ainda pode aparecer.
-- Todos os descartes, com o motivo, aparecem em **Debug > Descartados**.
+- **Sem repetição:** uma nova busca não traz imóveis que já estão nos salvos nem os que você descartou (botão *Descartar* no cartão); a resposta informa quantos ficaram de fora. A comparação usa o código do anúncio no portal, então vale mesmo se o preço ou o link mudar, e entre ZAP e Viva Real, que usam o mesmo código. O mesmo imóvel anunciado em outros portais tem outro código e ainda pode aparecer.
+- Todos os descartes, com o motivo, aparecem em **Ajustes > Diagnóstico**, aba Descartados.
 
 ### Locais de referência e perguntas de refinamento
 
@@ -151,32 +151,25 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 
 ## 6. Interface
 
-**Barra lateral**
-- Provedor (OpenAI ou Claude) e **lista de seleção de modelos** (OpenAI: `gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4.1`, `gpt-4o`; Claude: `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-haiku-4-5`), com o preço por 1M de tokens ao lado. A opção *Outro (digitar ID)* aceita qualquer modelo. Padrões: `gpt-4o-mini` e `claude-haiku-5-5`.
-- Cidade padrão e seleção de sites (por padrão vêm marcados os 5 primeiros; Pilar Homes e Thura estão disponíveis na lista). O bloco **🌐 Domínios dos sites** permite editar o endereço de Tamaras, Pilar Homes e Thura.
-- Liga/desliga do fallback de busca nativa.
-- **🏗️ Coletores diretos (portais):** liga/desliga, UF padrão, API glue de ZAP/Viva Real (experimental), tabela de **modelos de URL de busca** por site (editável; dá para incluir Tamaras, Pilar Homes e Thura colando a URL de uma busca e trocando bairro/cidade pelos placeholders `{bairro_slug}`, `{cidade_slug}`, `{uf}`, `{aluguel_venda}` etc.) e tabela de **atores Apify** por site. O **Diagnóstico de busca** ganhou o botão *Testar coletores diretos*, e o Debug ganhou a aba **Coletores**.
-- **Motor de busca:** *Automático* (usa primeiro os motores com chave, depois o DuckDuckGo), DuckDuckGo, Serper (Google), Brave Search ou **IA (busca nativa)**, que pula o DuckDuckGo e usa a busca da própria IA (paga por busca). Quando o DuckDuckGo está pausado, a barra lateral avisa e oferece reativá-lo.
-- **Mostrar anúncios não verificados** (desligado por padrão).
-- **🔎 Diagnóstico de busca:** escolhe o backend do DuckDuckGo e o botão *Testar buscas agora* testa cada backend e cada motor com chave (status, resultados, tempo, erro), além da conexão com `html.duckduckgo.com` (200 = ok; 403 = bloqueio) e a versão da `ddgs`.
-- **Nova conversa**.
-- **💰 Custos e saldo:** preços por 1M de tokens (editáveis), cotação US$→R$ e saldo atual informado.
-- **🔑 Diagnóstico das chaves:** mostra de onde vem cada chave (secrets ou variável de ambiente), tamanho e os 4 últimos caracteres; o botão *Testar chaves* valida cada uma.
+Quatro páginas, no menu do topo. O tema (cores, fonte, cantos) fica em `.streamlit/config.toml` e o restante do visual em `agente/ui/estilo.py`. O layout foi pensado para iPad: deitado, conversa à esquerda e resultados à direita; em pé, uma coluna, com a caixa de mensagem presa embaixo.
 
-**Esquerda:** conversa, com altura fixa e scroll próprio.
+**Buscar**
+- Na primeira visita, uma tela com a caixa de mensagem e exemplos de busca. Depois, a conversa e até 3 cartões de resultado.
+- Cada cartão traz a foto do anúncio, valor, R$/m², área, quartos, vagas, portal, aderência, motivo e o que conferir no anúncio. Ações: *Ver anúncio*, *Simular pagamento* (seção 6.1), *Salvar* e *Descartar*. O descartado não volta nas próximas buscas; a lista *Descartados*, no fim da página, permite restaurar.
+- *Editar busca* abre um formulário com os critérios atuais. A conversa fica gravada; *Nova conversa* apaga só a conversa.
+- As fotos vêm da página de busca de cada portal (ou da `og:image` do anúncio) e são carregadas direto do site de origem. Sem foto, o cartão mostra "Sem foto".
 
-**Direita (abas: Resultado, Carrinho, Debug e Eficiência; mesma altura da conversa, com scroll):**
-- **🏘️ Resultado** (padrão): até 3 cards com posição, site de origem, valor abreviado (ex.: R$ 1,1MM, R$ 850 mil), área, quartos, barra de aderência, motivo, alertas e botão "Abrir anúncio". *🚫 Descartar* tira o imóvel do resultado e das próximas buscas (fica gravado no banco); a lista *Descartados*, no fim da aba, permite restaurar.
-- **🐞 Debug:** erros; trace do grafo com tempo por nó; chamadas de IA (prompt enviado, tokens, motivo da parada, resposta); buscas e erros; candidatos; descartados com motivo; estado.
-- **🛒 Carrinho:** cada card tem a opção *Guardar no carrinho*. O carrinho compara os imóveis salvos em tabela (preço, área, R$/m², quartos, aderência, link), destaca menor preço, maior área e menor R$/m², tem gráfico de R$/m², permite remover itens e exporta CSV. **Ao clicar em uma linha da tabela, abre a janela de avaliação de pagamento** (veja a seção 6.1). É salvo no banco (veja *Banco de dados* na seção 2).
-- **🕘 Histórico:** buscas concluídas, com as 3 opções de cada uma; *Reabrir no Resultado* mostra de novo os cards. A conversa também fica gravada e volta ao abrir o app; *Nova conversa* apaga só a conversa.
-- **⚡ Eficiência:**
-  - *Última consulta:* custo (US$ e R$), tempo total, tempo de busca, tokens, buscas nativas, cache e gráfico de tempo por etapa.
-  - *Acumulado do provedor:* consultas, gasto, custo e tempo médios, gráfico por consulta.
-  - *Saldo disponível:* saldo estimado, saldo informado e consultas restantes pelo custo médio.
-  - *Limite de uso da API:* requisições e tokens restantes, lidos dos headers da última chamada.
+**Salvos:** imóveis lado a lado, com as mesmas linhas em cada ficha e o melhor preço, área e R$/m² destacados. Compra e aluguel são comparados separadamente. Exporta CSV. É salvo no banco (veja *Banco de dados* na seção 2).
 
-### 6.1 Avaliação de pagamento (janela aberta pelo carrinho)
+**Histórico:** buscas concluídas, com as opções de cada uma; *Ver resultado* mostra de novo os cartões.
+
+**Ajustes** (valem enquanto a sessão estiver aberta)
+- **Geral:** cidade padrão, sites (por padrão, os 5 primeiros), anúncios não verificados, provedor e modelo de IA (a opção *Outro (digitar ID)* aceita qualquer modelo) e fallback de busca nativa.
+- **Portais:** leitura direta dos portais, API glue de ZAP/Viva Real (experimental), UF padrão, tabela de **modelos de URL de busca** por site (dá para incluir Tamaras e Thura colando a URL de uma busca e trocando bairro/cidade pelos placeholders `{bairro_slug}`, `{cidade_slug}`, `{uf}`, `{aluguel_venda}` etc.), endereços dos sites e **atores Apify**.
+- **Custos:** custo e tempo da última consulta, acumulado do provedor, saldo estimado, limite de uso da API, preços por 1M de tokens, cotação e saldo informado.
+- **Diagnóstico:** origem e teste das chaves; motor de busca (*Automático*, DuckDuckGo, motores com chave ou *IA (busca nativa)*); testes dos buscadores e da leitura dos portais; e os detalhes da última busca: erros, passos do grafo, chamadas de IA, buscas, candidatos, descartados com motivo e coletores.
+
+### 6.1 Avaliação de pagamento (botão *Simular pagamento*)
 
 Vale para imóveis **à venda**. Para aluguel, a janela mostra só o aluguel mensal e o de 12 meses.
 
@@ -189,14 +182,14 @@ Cenários calculados e comparados:
 
 A janela destaca o menor custo total, a menor parcela inicial e o menor CET, e mostra tabela e gráfico do total pago.
 
-**Taxas de referência** (editáveis na própria janela): financiamento com taxas mínimas nominais a.a. + TR, segundo reportagens de out/2026 (Exame/MySide: Bradesco 15%, Itaú 12,95%, Santander 12,49%) e de jun/2026 (Caixa 10,26%, Banco do Brasil 11,60%; os dois podem ter reajustado depois). Consórcio: taxas de administração médias divulgadas pelo Serasa (17% a 20%) e fundo de reserva típico de 2%. O botão **Atualizar taxas via web (IA)** pesquisa valores atuais com a busca nativa do provedor (custo de ~US$ 0,01 por busca + tokens, registrado na aba Eficiência).
+**Taxas de referência** (editáveis na própria janela): financiamento com taxas mínimas nominais a.a. + TR, segundo reportagens de out/2026 (Exame/MySide: Bradesco 15%, Itaú 12,95%, Santander 12,49%) e de jun/2026 (Caixa 10,26%, Banco do Brasil 11,60%; os dois podem ter reajustado depois). Consórcio: taxas de administração médias divulgadas pelo Serasa (17% a 20%) e fundo de reserva típico de 2%. O botão **Atualizar taxas via web (IA)** pesquisa valores atuais com a busca nativa do provedor (custo de ~US$ 0,01 por busca + tokens, registrado em Ajustes > Custos).
 
 Limites: valores em moeda de hoje, sem reajustes futuros; as taxas reais dependem de renda, score, relacionamento e entrada; é uma simulação, não substitui a proposta oficial nem aconselhamento financeiro.
 
 ### 6.2 Reforma (dentro da janela de pagamento)
 
 A seção **🔨 Reforma** estima o estado do imóvel e o custo de deixá-lo pronto:
-- **Estado** em 4 níveis (novo/reformado, bom, regular, precisa de reforma). Por padrão vem de uma heurística grátis (palavras do anúncio, como "reformado" ou "precisa de reforma", e idade do prédio). **Ler descrição e fotos do anúncio** abre a página e extrai descrição, fotos e ano de construção. **Classificar com IA** envia descrição e até 4 fotos ao provedor escolhido (fotos exigem modelo com visão; se as fotos falharem, a análise é só pelo texto; custo registrado na aba Eficiência).
+- **Estado** em 4 níveis (novo/reformado, bom, regular, precisa de reforma). Por padrão vem de uma heurística grátis (palavras do anúncio, como "reformado" ou "precisa de reforma", e idade do prédio). **Ler descrição e fotos do anúncio** abre a página e extrai descrição, fotos e ano de construção. **Classificar com IA** envia descrição e até 4 fotos ao provedor escolhido (fotos exigem modelo com visão; se as fotos falharem, a análise é só pelo texto; custo registrado em Ajustes > Custos).
 - **Pacotes** com R$/m² (referência e faixa), total e prazo: leve (R$ 250–650/m², pintura e reparos), médio (R$ 700–1.600/m², pisos, banheiro e cozinha parciais) e completo (R$ 1.500–3.800/m², elétrica e hidráulica novas). Ajuste por padrão de acabamento (econômico ×0,8, médio ×1, alto ×1,5). O pacote sugerido segue o estado.
 - O pacote escolhido entra no **total pago** de todas as opções como pagamento à vista com recursos próprios, e o prazo da obra aparece na coluna Posse.
 
@@ -227,7 +220,6 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 | `PRICES` | Preços de modelos (US$ por 1M de tokens) |
 | `SEARCH_FEE` | Taxa por busca nativa (US$ 0,01) |
 | `CACHE_TTL` | Tempo do cache (3600 s) |
-| `H` (em `app.py`) | Altura dos painéis (560 px) |
 
 ---
 
@@ -239,7 +231,7 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 - A confirmação de cidade usa URL, título e descrição; anúncios legítimos sem a cidade nesses campos podem ser descartados.
 - Os dados vêm de busca pública: **confirme preço e disponibilidade no anúncio**.
 - Sem `DATABASE_URL`, os dados ficam em SQLite local e somem quando o app reinicia no Streamlit Cloud.
-- `APP_PASSWORD` é uma senha única, não um login por pessoa: carrinho, conversa, histórico e custos são **compartilhados entre todos que entram no app** (as tabelas já têm a coluna `usuario` para quando houver login).
+- `APP_PASSWORD` é uma senha única, não um login por pessoa: salvos, conversa, histórico e custos são **compartilhados entre todos que entram no app** (as tabelas já têm a coluna `usuario` para quando houver login).
 - No consórcio contemplado depois de cerca de 1/3 do prazo não existe uma taxa (CET) que represente o custo; o comparativo mostra "—".
 - A busca web nativa da Claude precisa estar habilitada no Console da Anthropic.
 
@@ -248,10 +240,10 @@ OpenAI e Anthropic, até onde sei, não informam o saldo financeiro por chave de
 | Sintoma | O que fazer |
 |---|---|
 | Erro 401 | Chave recusada. Use *Diagnóstico das chaves* > *Testar chaves*; confira se a chave é do projeto certo e se há variável de ambiente antiga no Codespaces |
-| Resposta vazia da IA | O modelo gastou os tokens "pensando". Veja a aba Debug > LLM (motivo da parada) e aumente `max_tokens` ou troque o modelo |
-| `DDGSException: No results found` | Significa busca vazia (não é falha de rede). O app tenta variantes mais simples da busca e, se nada vier, aciona o fallback de busca nativa. Veja Debug > Descartados e a aba Buscas |
+| Resposta vazia da IA | O modelo gastou os tokens "pensando". Veja Ajustes > Diagnóstico > LLM (motivo da parada) e aumente `max_tokens` ou troque o modelo |
+| `DDGSException: No results found` | Significa busca vazia (não é falha de rede). O app tenta variantes mais simples da busca e, se nada vier, aciona o fallback de busca nativa. Veja Ajustes > Diagnóstico, abas Descartados e Buscas |
 | Erro persistente de busca (timeout no DuckDuckGo) | Abra **🔎 Diagnóstico de busca > Testar buscas agora**. Se algum backend funcionar (ex.: `bing`), escolha-o. Se a conexão com `html.duckduckgo.com` mostrar 403/timeout, o IP do servidor está bloqueado: configure `SERPER_API_KEY` ou `BRAVE_API_KEY` (ou `DDG_PROXY`) ou ligue o fallback de busca nativa da IA |
 | `TimeoutException` / "Todas as buscas falharam" | O DuckDuckGo está limitando ou bloqueando o servidor (comum em nuvem; piora com muitos sites marcados). O app não derruba mais o fluxo: usa o fallback de busca nativa e, sem ele, avisa na resposta. Marque menos sites, mantenha o fallback ligado e tente de novo em alguns minutos |
 | Timeout no DuckDuckGo | Reduza o número de sites, atualize `pip install -U ddgs` ou mantenha o fallback de busca nativa ligado |
-| Poucos resultados | Veja Debug > Descartados para entender os filtros; amplie valor, bairro ou tamanho |
+| Poucos resultados | Veja Ajustes > Diagnóstico, aba Descartados para entender os filtros; amplie valor, bairro ou tamanho |
 | Preços ou modelo sem custo | Informe os preços em *Custos e saldo* |

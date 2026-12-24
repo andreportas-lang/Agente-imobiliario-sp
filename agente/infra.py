@@ -45,7 +45,7 @@ def hint(e):
     msg = str(e)
     if code == 401 or "401" in msg or "AuthenticationError" in type(e).__name__:
         return (" → CHAVE RECUSADA (401): chave inválida, revogada ou de outro projeto/organização. "
-                "Veja 'Diagnóstico das chaves' na barra lateral.")
+                "Veja 'Chaves' em Ajustes > Diagnóstico.")
     if code == 429 or "RateLimit" in type(e).__name__:
         return " → limite de uso/crédito atingido (429)."
     return ""

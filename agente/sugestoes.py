@@ -14,7 +14,7 @@ def sugestoes(profile, cart=None, top3=None):
     out = []
     cart = cart or []
     if profile.get("reforma") not in ("sim", "nao"):
-        pergunta = ("Os imóveis que você guardou no carrinho são para reformar?" if cart
+        pergunta = ("Os imóveis que você salvou são para reformar?" if cart
                     else "Você aceita um imóvel para reformar?")
         out.append({"pergunta": pergunta, "opcoes": [
             _op("Sim, aceito reformar", "Aceito imóvel para reformar.", reforma="sim"),
