@@ -36,6 +36,8 @@ from agente.persistencia import (backend, cart_key, cart_load, cart_save, messag
 from agente.ui.cards import card_html, money_html
 from agente.ui.estilo import CSS
 from agente.ui.formatacao import brl2, secs, tiles, usd
+from agente.sugestoes import sugestoes
+from agente.titulos import titulo_limpo
 
 # ----------------------------------------------------------------------------
 # Interface
@@ -50,6 +52,19 @@ if "messages" not in ss:  # 1ª execução da sessão: retoma conversa e última
 ss.setdefault("last_state", None)
 ss.setdefault("last_eff", None)
 ss.setdefault("cart", cart_load())
+
+
+def nomes_limpos(itens):
+    """Corrige nomes gravados antes (carrinho e histórico) com texto interno da página ou códigos."""
+    return [{**o, "titulo": titulo_limpo(o)} for o in itens]
+
+
+ss.cart, ss.top3 = nomes_limpos(ss.cart), nomes_limpos(ss.top3)
+
+
+def responder(mensagem, perfil):
+    """Botão de pergunta sugerida: envia a resposta como mensagem na próxima execução."""
+    ss.pendente = (mensagem, perfil)
 
 
 def test_key(provider):
@@ -203,7 +218,7 @@ def toggle_cart(k, o):
     if ss.get(k):
         if all(c["url"] != o["url"] for c in ss.cart):
             pf = ss.profile
-            item = {f: o.get(f) for f in ("titulo", "fonte", "preco", "area_m2", "quartos", "vagas", "aderencia", "motivo", "url",
+            item = {f: o.get(f) for f in ("titulo", "endereco", "proximidade", "fonte", "preco", "area_m2", "quartos", "vagas", "aderencia", "motivo", "url",
                                           "tipo_detectado", "tipo_flag", "verificado", "preco_origem", "preco_busca", "trecho",
                                           "bairro", "reforma_estimada", "estado")}
             item["bairro"] = item["bairro"] or pf.get("bairro")
@@ -503,7 +518,7 @@ def clear_cart():
 
 
 def reopen_search(b):
-    ss.profile, ss.top3 = dict(b["perfil"]), b["top3"]
+    ss.profile, ss.top3 = dict(b["perfil"]), nomes_limpos(b["top3"])
 
 
 st.markdown(CSS, unsafe_allow_html=True)
@@ -515,7 +530,12 @@ left, right = st.columns(2, gap="large")
 with left:
     with st.tabs(["💬 Conversa"])[0]:
         box = st.container(height=H)
-    prompt = st.chat_input("Ex.: apartamento em Pinheiros, até R$ 4.500, 60 m², aceita pet")
+    prompt = st.chat_input("Ex.: apartamento em Pinheiros, até R$ 4.500, 60 m², perto do metrô Faria Lima")
+perfil_botao = {}
+if ss.get("pendente"):
+    _msg, _perfil = ss.pop("pendente")
+    if not prompt:
+        prompt, perfil_botao = _msg, _perfil
 
 with box:
     if not ss.messages:
@@ -534,7 +554,7 @@ with box:
                 "cidade_default": cidade, "sites": sites or list(SITES)[:3], "attempt": 0,
                 "native_fb": native_fb or motor == "IA (busca nativa)", "native_used": False, "engines": engines,
                 "allow_unverified": mostrar_nv, "coll_cfg": coll_cfg, "collect_log": [], "apify_items": 0,
-                "ratelimit": {}, "raw": {}, "dropped": [], "cands": [], "queries": [], "search_log": [], "llm_log": [],
+                "perfil_botao": perfil_botao, "ratelimit": {}, "raw": {}, "dropped": [], "cands": [], "queries": [], "search_log": [], "llm_log": [],
                 "trace": [], "errors": [], "reply": "", "intent": "", "missing": [],
             }
             with st.status("Trabalhando...", expanded=False) as status:
@@ -555,6 +575,17 @@ with box:
         usage_add_run(ss.last_eff)
         if state.get("ratelimit"):
             ss.setdefault("rate", {})[state["provider"]] = state["ratelimit"]
+
+with left:  # depois do processamento, para usar o perfil e as opções já atualizados
+    _perguntas = sugestoes(ss.profile, ss.cart, ss.top3)
+    if _perguntas:
+        st.markdown("**Para refinar a próxima busca**")
+    for _i, _q in enumerate(_perguntas):
+        st.caption(_q["pergunta"])
+        if _q["opcoes"]:
+            for _col, _op in zip(st.columns(len(_q["opcoes"])), _q["opcoes"]):
+                _col.button(_op["rotulo"], key=f"sug_{_i}_{_op['rotulo']}", on_click=responder,
+                            args=(_op["mensagem"], _op["perfil"]), use_container_width=True)
 
 with right:
     tab_res, tab_cart, tab_hist, tab_dbg, tab_eff = st.tabs(["🏘️ Resultado", "🛒 Carrinho", "🕘 Histórico", "🐞 Debug",
@@ -655,7 +686,7 @@ with right:
                 with st.expander(f"{quando} · {resumo or b['pergunta'][:60]} · {len(b['top3'])} opção(ões)"):
                     st.caption(b["pergunta"])
                     for o in b["top3"]:
-                        st.markdown(f"- [{htmllib.escape(o.get('titulo') or o['url'])}]({o['url']}) · "
+                        st.markdown(f"- [{htmllib.escape(titulo_limpo(o))}]({o['url']}) · "
                                     f"{brl(o['preco']) if o.get('preco') else 'preço não informado'}")
                     st.button("Reabrir no Resultado", key=f"reopen_{b['id']}", on_click=reopen_search, args=(b,))
 

@@ -5,6 +5,7 @@ import json
 import random
 import time
 
+from agente import proximidade
 from agente.busca.coleta import ensure_fin, run_collectors
 from agente.busca.filtros import TIPO_QUERY, brl, canon_tipo, find_vagas, first_price, is_listing_url, main_tipo, norm, ok_price, reject_reason
 from agente.busca.web import fetch_meta, first_area, search_web, site_name
@@ -13,6 +14,7 @@ from agente.infra import CACHE, cached, hint
 from agente.llm import llm, llm_web, num, parse_json
 from agente.motor import Graph
 from agente.ranking import pontos_extras
+from agente.titulos import titulo_limpo
 
 
 def n_extract(s):
@@ -25,13 +27,29 @@ def n_extract(s):
         "Retorne JSON com as chaves: intent ('busca' se o usuário informa/ajusta critérios ou pede nova busca; "
         "'conversa' se é dúvida/comentário sobre opções já mostradas), bairro, cidade, valor_max (número em reais; "
         "'3 mil' = 3000), finalidade ('alugar' ou 'comprar' ou null), area_m2 (número), quartos (número), vagas (número), tipo ('apartamento', 'casa', 'casa de vila', 'sobrado', 'casa de condomínio', 'cobertura', 'studio/kitnet', 'terreno' ou null), "
-        "extras (texto curto com outras preferências, ex: aceita pet, andar alto). Use null para o que não foi informado."
+        "extras (texto curto com outras preferências, ex: aceita pet, andar alto), "
+        "referencias (lista de lugares perto dos quais o usuário quer ficar, ex: ['metrô Faria Lima', 'Parque Ibirapuera']; "
+        "o bairro procurado não entra na lista), sem_referencias (true só se ele disser que a localização não importa mais), "
+        "reforma ('sim' se aceita imóvel para reformar, 'nao' se quer pronto para morar, senão null), "
+        "idade_max (idade máxima do prédio em anos, número ou null). Use null para o que não foi informado."
     )
     try:
         data = parse_json(llm(s, "extract", system, user, max_tokens=1500, as_json=True))
     except Exception as e:
         s["errors"].append(f"[extract] fallback regex ({e}){hint(e)}")
         data = {"intent": "busca", "valor_max": first_price(msg), "area_m2": first_area(msg), "tipo": canon_tipo(msg)}
+    refs = data.get("referencias")
+    refs = [refs] if isinstance(refs, str) else refs
+    refs = [str(r).strip()[:80] for r in refs or [] if str(r or "").strip()]
+    mudou_bairro = data.get("bairro") and prof.get("bairro") and norm(data["bairro"]) != norm(prof["bairro"])
+    if refs:
+        prof["referencias"] = refs[:proximidade.MAX_REFS]
+    elif mudou_bairro or data.get("sem_referencias") is True:
+        prof.pop("referencias", None)
+    if data.get("reforma") in ("sim", "nao"):
+        prof["reforma"] = data["reforma"]
+    if num(data.get("idade_max")):
+        prof["idade_max"] = int(num(data["idade_max"]))
     for k in ["bairro", "cidade", "valor_max", "finalidade", "area_m2", "quartos", "vagas", "extras"]:
         v = data.get(k)
         if v not in (None, "", 0):
@@ -41,7 +59,8 @@ def n_extract(s):
     if data.get("finalidade"):
         prof["_finalidade_inferida"] = False
     prof.setdefault("cidade", s["cidade_default"])
-    s["intent"] = data.get("intent", "busca")
+    prof.update(s.get("perfil_botao") or {})  # resposta dada por botão: vale mesmo que a IA não a extraia
+    s["intent"] = "busca" if s.get("perfil_botao") else data.get("intent", "busca")
     if s["intent"] == "conversa" and not s["top3"] and not any(prof.get(k) for k in ("bairro", "valor_max")):
         s["intent"] = "busca"
     s["missing"] = [lbl for k, lbl in [("bairro", "bairro"), ("valor_max", "valor máximo"), ("area_m2", "tamanho (m²)")]
@@ -58,7 +77,8 @@ def r_after_extract(s):
 def n_ask(s):
     falta = ", ".join(s["missing"])
     s["reply"] = (f"Para buscar, ainda preciso de: **{falta}**. "
-                  "Pode também me contar quartos, vagas, se aceita pet ou outras preferências.")
+                  "Pode também me contar quartos, vagas, se aceita pet, ou lugares perto dos quais quer ficar "
+                  "(ex.: perto do metrô Faria Lima).")
     return "pediu dados faltantes (sem LLM)"
 
 
@@ -273,6 +293,7 @@ def n_rank(s):
         c["score_base"] = c["score"]
         c["score"] += pontos_extras(c, p, s.get("cart"), s.get("user_msg", ""))
         cands.append(c)
+    proximidade.aplicar(diversify(cands), p, s)  # locais de referência; geocodifica os melhores primeiro
     s["cands"] = diversify(cands)[:20]
     nd = sum(1 for c in s["cands"] if c.get("direto"))
     return f"{len(s['cands'])} candidatos ({nd} diretos dos portais; {len(s['dropped'])} descartados de {len(s['raw'])})"
@@ -320,6 +341,7 @@ def n_enrich(s):
         else:
             if not c.get("direto"):  # a descrição lida da página pode mudar o estado estimado
                 c["score"] = c.get("score_base", 0) + pontos_extras(c, p, s.get("cart"), s.get("user_msg", ""))
+                proximidade.aplicar([c], p, s)  # a página pode ter revelado o endereço
             c["score"] = c.get("score", 0) + (3 if c.get("verificado") else 0)  # verificados primeiro
             keep.append(c)
     s["cands"] = keep = diversify(keep)
@@ -343,7 +365,9 @@ def n_select(s):
         return "sem candidatos após os filtros"
     pool = pool[:15]  # até 15 candidatos para a IA (controla tokens)
     min_area = int(p["area_m2"]) - AREA_TOL_DOWN
-    compact = [{"id": i, "fonte": c["fonte"], "titulo": c["titulo"][:120], "trecho": c["trecho"][:350],
+    refs = p.get("referencias") or []
+    compact = [{"id": i, "fonte": c["fonte"], "titulo": titulo_limpo(c)[:120], "endereco": c.get("endereco") or None,
+                "proximidade": [x["texto"] for x in c.get("proximidade") or []], "trecho": c["trecho"][:350],
                 "preco_detectado": c.get("preco"), "area_detectada": c.get("area"),
                 "tipo_detectado": main_tipo(set(c.get("tipos", []))), "verificado": bool(c.get("verificado")),
                 "do_portal": bool(c.get("direto")), "quartos": c.get("quartos"),
@@ -353,7 +377,10 @@ def n_select(s):
     crit = {k: v for k, v in p.items() if not k.startswith("_")}
     system = ("Você é um corretor especialista. Escolha até 3 anúncios que melhor atendem aos critérios, SOMENTE entre "
               "os candidatos fornecidos. Nunca invente dados: use null quando não souber. Responda só JSON.")
-    user = (f"Critérios: {json.dumps(crit, ensure_ascii=False)}\n"
+    regra_refs = (f"O usuário quer ficar perto de: {', '.join(refs)}. Entre opções equivalentes nos demais critérios, "
+                  "escolha as mais próximas (campo proximidade, distância em linha reta; ou o endereço) e cite isso no "
+                  "motivo. Não invente distâncias. " if refs else "")
+    user = (f"Critérios: {json.dumps(crit, ensure_ascii=False)}\n{regra_refs}"
             f"REGRAS: área mínima {min_area} m² (nunca escolha área menor); valor máximo R$ {int(p['valor_max'])}; cidade obrigatória: {p['cidade']}; tipo obrigatório: {p.get('tipo') or 'qualquer'}; "
             "prefira anúncios com verificado=true (confirmados no ar) e com preço e área confirmados; se não aparecerem nos dados, use null. "
             "Os candidatos já vêm ordenados pelo ranking (estado do imóvel e parecença com o carrinho incluídos); "
@@ -374,7 +401,9 @@ def n_select(s):
             continue
         quartos = c.get("quartos") if c.get("quartos") is not None else num(o.get("quartos"))
         vagas = c.get("vagas") if c.get("vagas") is not None else num(o.get("vagas"))
-        out.append({**o, "preco": preco, "area_m2": area, "quartos": quartos, "vagas": vagas, "url": c.get("url_final") or c["url"], "fonte": c["fonte"],
+        titulo = titulo_limpo({**c, "area": area, "bairro": c.get("bairro_item") or p.get("bairro")})
+        out.append({**o, "titulo": titulo, "endereco": c.get("endereco", ""), "proximidade": c.get("proximidade") or [],
+                    "preco": preco, "area_m2": area, "quartos": quartos, "vagas": vagas, "url": c.get("url_final") or c["url"], "fonte": c["fonte"],
                     "trecho": c.get("trecho", "")[:500], "verificado": bool(c.get("verificado")),
                     "preco_origem": c.get("preco_origem", ""), "preco_busca": c.get("preco_busca"),
                     "tipo_detectado": main_tipo(set(c.get("tipos", []))), "tipo_flag": c.get("tipo_flag", ""),
@@ -403,6 +432,19 @@ def unverified_note(s):
             "verificação). Ative **Mostrar anúncios não verificados** na barra lateral para vê-los.")
 
 
+def referencias_note(s):
+    refs = s["profile"].get("referencias")
+    if not refs:
+        return ""
+    if any(x.get("km") is not None for o in s["top3"] for x in o.get("proximidade") or []):
+        nota = (f"\n\n📍 Considerei a proximidade de {', '.join(refs)} (distâncias em linha reta, aproximadas; "
+                "mapa © OpenStreetMap).")
+        faltou = s.get("refs_nao_localizadas")
+        return nota + (f" Não localizei no mapa: {', '.join(faltou)}." if faltou else "")
+    return (f"\n\n📍 Não consegui calcular distâncias até {', '.join(refs)} (lugar ou endereço não localizado no mapa); "
+            "só considerei o que os anúncios citam no texto.")
+
+
 def n_compose(s):
     p, n = s["profile"], len(s["top3"])
     min_area = int(p["area_m2"]) - AREA_TOL_DOWN
@@ -428,6 +470,7 @@ def n_compose(s):
     if n < 3:
         s["reply"] += "\n\n_Só achei menos de 3 opções confiáveis, mesmo ampliando a busca._"
     s["reply"] += unverified_note(s)
+    s["reply"] += referencias_note(s)
     s["reply"] += "\n\n⚠️ Dados vêm de busca pública: confirme preço e disponibilidade no anúncio."
     return f"{n} opções, {sem_preco} sem preço"
 

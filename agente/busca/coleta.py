@@ -12,6 +12,7 @@ from agente.busca.filtros import find_vagas, first_price, is_listing_url, norm
 from agente.busca.web import BLOCKED_HINTS, first_area, http_get
 from agente.config import APIFY_DEFAULT_INPUT, AREA_TOL_DOWN, CITY_UF, GLUE_COLLECTORS, GLUE_TIPOS, PRICE_TOL, SITES, UA, UF_NAMES
 from agente.infra import CACHE, cached, secret
+from agente.titulos import find_endereco, montar_titulo
 
 
 class _SafeDict(dict):
@@ -71,6 +72,30 @@ CITY_KEYS = ("city", "cidade", "addressLocality")
 VAGAS_KEYS = ("parkingSpaces", "parkingSpots", "parkingSpace", "garageSpaces", "garages", "vagas", "vagasGaragem", "garagem")
 
 
+def _coord(d, addr):
+    """(lat, lon) do anúncio, quando o portal informa (glue: address.point; JSON-LD: geo)."""
+    for o in (d.get("geo"), addr.get("point"), d.get("point"), addr, d):
+        if not isinstance(o, dict):
+            continue
+        for a, b in (("latitude", "longitude"), ("lat", "lon"), ("lat", "lng"), ("approximateLat", "approximateLon")):
+            try:
+                lat, lon = float(o[a]), float(o[b])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if -35 <= lat <= 6 and -75 <= lon <= -30:  # dentro do Brasil
+                return lat, lon
+    return None
+
+
+def _endereco(d, addr):
+    rua = _first(addr, ("streetAddress", "street", "logradouro", "rua", "endereco"))
+    if not isinstance(rua, str) or not rua.strip() or "não disponível" in rua.lower():
+        return find_endereco(" ".join(str(d.get(k) or "") for k in ("title", "name", "description", "descricao")))
+    rua = re.sub(r",\s*[^,\d]+$", "", rua.strip())  # QuintoAndar manda "Rua X, Pinheiros": o bairro já vem à parte
+    numero = _first(addr, ("streetNumber",))
+    return f"{rua}, {numero}" if numero and rua and str(numero) not in rua else rua
+
+
 def listing_from_dict(d, base, fin, site):
     """Tenta ler um anúncio (url, preço, área...) de um objeto JSON qualquer. Devolve None se não parecer anúncio."""
     url = _first(d, URL_KEYS)
@@ -114,10 +139,14 @@ def listing_from_dict(d, base, fin, site):
     idade = max(date.today().year - ano, 0) if ano and 1900 <= ano <= date.today().year + 4 else None
     label = " ".join(x for x in (tipo.capitalize() if tipo else "Imóvel", f"{area} m²" if area else "",
                                  f"em {hood}" if hood else "") if x)
+    nest = next((d[k] for k in ("about", "itemOffered") if isinstance(d.get(k), dict)), {})  # JSON-LD aninhado
+    local = {**nest, **d}
+    local_addr = local.get("address") if isinstance(local.get("address"), dict) else addr
     return {"url": url, "fonte": site, "titulo": (title or label)[:160],
             "trecho": (f"{tipo} {label}. {hood or ''}, {city or ''}. {quartos or ''} quartos"
                       + (f", {vagas} vaga{'s' if vagas != 1 else ''}" if vagas is not None else ""))[:350],
-            "preco": price, "area": area, "quartos": quartos, "vagas": vagas, "cidade_item": str(city or ""), "bairro_item": str(hood or ""), "idade": idade}
+            "preco": price, "area": area, "quartos": quartos, "vagas": vagas, "cidade_item": str(city or ""), "bairro_item": str(hood or ""), "idade": idade,
+            "endereco": _endereco(d, local_addr), "coord": _coord(local, local_addr)}
 
 
 def _walk_json(obj, found, budget):
@@ -197,23 +226,38 @@ def extract_listings(html, base, fin, site):
         _walk_json(data, dicts, [200_000])
         for d in dicts:
             it = listing_from_dict(d, base, fin, site)
-            if it and (it["url"] not in out or (it["preco"] and not out[it["url"]]["preco"])):
-                out[it["url"]] = it
+            if not it:
+                continue
+            antigo = out.get(it["url"])
+            if not antigo or (it["preco"] and not antigo["preco"]):
+                out[it["url"]], antigo, it = it, it, antigo or {}
+            for k in ("endereco", "coord"):  # o mesmo anúncio aparece em vários blocos: junta o endereço
+                if not antigo.get(k) and it.get(k):
+                    antigo[k] = it[k]
     if len(out) < 3 and not nuxt:  # sem dados estruturados: lê os links de anúncio e o texto ao redor
         for m in re.finditer(r'<a\b[^>]*href="([^"#]+)"[^>]*>(.*?)</a>', html, re.S | re.I):
             url = urljoin(base, m.group(1))
             if url in out or not is_listing_url(url) or urlparse(url).netloc.replace("www.", "") not in base:
                 continue
-            ctx = re.sub(r"<[^>]+>", " ", html[m.start():m.end() + 1500])
-            ctx = re.sub(r"\s+", " ", ctx)[:400]
+            corpo = re.sub(r'<(\w+)[^>]*display:\s*none[^>]*>[^<]*</\1>', " ", m.group(2))  # códigos ocultos (Loft)
+            inner = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", corpo)).strip()
+            if first_price(inner) or first_area(inner):  # o link envolve o cartão inteiro: não lê o cartão vizinho
+                ctx = inner[:400]
+            else:
+                ctx = re.sub(r"<[^>]+>", " ", html[m.start():m.end() + 1500])
+                ctx = re.sub(r"\s+", " ", ctx)[:400]
             pr, ar = first_price(ctx), first_area(ctx)
-            inner = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(2))).strip()
             title = inner if len(inner) >= 8 else ctx
             if ar and str(ar) not in title:
                 title += f" · {ar} m²"
             if pr or ar:
-                out[url] = {"url": url, "fonte": site, "titulo": title[:120], "trecho": ctx, "preco": pr, "area": ar,
-                            "quartos": None, "vagas": find_vagas(ctx), "cidade_item": ""}
+                q = re.search(r"(\d{1,2})\s*(?:quartos?|dorms?|dormit[oó]rios?)", ctx, re.I)
+                it = {"url": url, "fonte": site, "titulo": title[:120], "trecho": ctx, "preco": pr, "area": ar,
+                      "quartos": int(q.group(1)) if q else None, "vagas": find_vagas(ctx), "cidade_item": "",
+                      "endereco": find_endereco(ctx)}
+                if len(inner) > 90 or len(inner) < 8:  # texto do cartão inteiro não é nome: monta um
+                    it["titulo"] = montar_titulo({**it, "titulo": ""})
+                out[url] = it
     return list(out.values())
 
 

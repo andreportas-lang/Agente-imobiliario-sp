@@ -7,6 +7,7 @@ Além dos pontos de "qualidade do dado" do grafo (bairro, preço, área, tipo, p
    para estimar o nível 0..3 (novo .. precisa de reforma) e o custo da reforma recomendada.
        nível 0 (novo/reformado) +2 · nível 1 (bom) +1 · nível 2 (regular) 0 · nível 3 (precisa de reforma) -2
    - Confiança "baixa" (anúncio sem idade e sem nenhuma pista no texto) vale 0: não pune quem só não descreveu.
+   - Quem quer pronto para morar: -2 a mais nos níveis 2 e 3. Idade máxima informada: +1 dentro, -3 acima.
    - Se o usuário disse que aceita reformar ("aceita reforma", "para reformar"...), o estado não tira nem dá pontos.
    - Compra: se preço + reforma recomendada (custo de referência SP 2026) passar do valor máximo, -2.
      O imóvel cabe no bolso no anúncio, mas não depois da obra.
@@ -29,6 +30,7 @@ from agente.busca.filtros import main_tipo
 
 PONTOS_ESTADO = {0: 2, 1: 1, 2: 0, 3: -2}
 PENALIDADE_ESTOURO = -2
+IDADE_DENTRO, IDADE_ACIMA = 1, -3   # quando o usuário informa a idade máxima do prédio
 PESOS_SIM = {"preco": 0.30, "area": 0.25, "bairro": 0.20, "quartos": 0.15, "tipo": 0.10}
 RAZAO_ZERO = 1.5   # preço/área 1,5x maior (ou menor) = similaridade 0 nesse item
 PONTOS_SIM_MAX = 4
@@ -43,6 +45,8 @@ def _norm(t):
 
 
 def aceita_reforma(profile, user_msg=""):
+    if profile.get("reforma") in ("sim", "nao"):  # resposta explícita vale mais que as palavras da mensagem
+        return profile["reforma"] == "sim"
     t = _norm(f"{profile.get('extras') or ''} {user_msg or ''}")
     return any(k in t for k in ACEITA_REFORMA)
 
@@ -81,6 +85,14 @@ def estado_pontos(c, profile, user_msg=""):
     else:
         pts = PONTOS_ESTADO[nivel]
         motivos.append(f"estado {est['estado'].lower()} ({pts:+d})")
+    if profile.get("reforma") == "nao" and nivel >= 2 and conf != "baixa":  # quer pronto para morar
+        pts -= 2
+        motivos.append("você quer pronto para morar (-2)")
+    maxima, idade = profile.get("idade_max"), est.get("idade")
+    if maxima and idade is not None:
+        extra = IDADE_DENTRO if idade <= maxima else IDADE_ACIMA
+        pts += extra
+        motivos.append(f"prédio com ~{idade} anos, {'dentro' if idade <= maxima else 'acima'} do máximo ({extra:+d})")
     custo = custo_reforma(c, nivel) if conf != "baixa" else 0
     c["reforma_estimada"] = round(custo) if custo else None
     if (custo and profile.get("finalidade") == "comprar" and c.get("preco") and profile.get("valor_max")
