@@ -21,8 +21,6 @@ import sys
 import threading
 import time
 
-st.set_page_config(page_title="Agente Imobiliário", page_icon="assets/icone.svg", layout="wide")
-
 
 @st.cache_resource
 def _trava_modulos():
@@ -51,9 +49,10 @@ recarregar_modulos_antigos()
 
 from agente.ui.acesso import exigir_senha, liberado
 from agente.ui.estilo import CSS
+from agente.ui.marca import ICONE, ICONE_ABA, MARCA, logo_html, titulo_aba
 
 st.markdown(CSS, unsafe_allow_html=True)
-st.logo("assets/marca.svg", size="large")
+st.logo(MARCA, size="large")
 # As páginas são funções definidas mais abaixo (por isso o lambda). A navegação vem antes da senha para que um link
 # direto, como /salvos, caia na tela de acesso.
 PG_BUSCAR = st.Page(lambda: pagina_buscar(), title="Buscar", url_path="buscar", default=True)
@@ -61,6 +60,7 @@ PG_SALVOS = st.Page(lambda: pagina_salvos(), title="Salvos", url_path="salvos")
 PG_HISTORICO = st.Page(lambda: pagina_historico(), title="Histórico", url_path="historico")
 PG_AJUSTES = st.Page(lambda: pagina_ajustes(), title="Ajustes", url_path="ajustes")
 pagina = st.navigation([PG_BUSCAR, PG_SALVOS, PG_HISTORICO, PG_AJUSTES], position="top" if liberado() else "hidden")
+st.set_page_config(page_title=titulo_aba(pagina.title if liberado() else "Entrar"), page_icon=ICONE_ABA, layout="wide")
 
 COM_SENHA = exigir_senha()  # antes de tudo: sem a senha, nada é lido do banco nem exibido
 
@@ -708,6 +708,7 @@ def pagina_buscar():
 
     if not prompt and not ss.messages and not ss.top3:  # primeira visita: só a pergunta e exemplos
         with st.container(key="inicio"):
+            st.markdown(logo_html(ICONE, "logo-inicio"), unsafe_allow_html=True)
             st.title("Que imóvel você procura?", anchor=False)
             st.markdown("Diga o bairro, o valor e o tamanho. O agente procura nos principais portais e traz as 3 melhores opções.")
             caixa_de_mensagem()

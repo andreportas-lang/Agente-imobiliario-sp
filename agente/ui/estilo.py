@@ -7,7 +7,7 @@ h1,h2,h3{letter-spacing:-.02em}
 .block-container h1{font-size:1.75rem;line-height:1.2;padding:0 0 .6rem}
 .block-container h2{font-size:1.25rem;padding:.75rem 0 .5rem}
 [data-testid="stHeader"]{background:#fff;border-bottom:1px solid var(--line)}
-[data-testid="stMarkdownContainer"]:has(>:is(.foto,.criterios,.stats,.vazio)){margin-bottom:0}
+[data-testid="stMarkdownContainer"]:has(>:is(.foto,.criterios,.stats,.vazio),.logo-inicio,.logo-acesso){margin-bottom:0}
 [data-baseweb="input"],[data-baseweb="input"] *,[data-baseweb="base-input"],[data-baseweb="select"]>div,
 [data-testid="stNumberInputContainer"],[data-testid="stNumberInputContainer"] button,
 [data-testid="stChatInput"]>div,[data-testid="stTextInputRootElement"],[data-testid="stSelectbox"] :is([role="group"],[data-baseweb]),
@@ -66,7 +66,9 @@ span.logo{display:inline-flex;align-items:center;justify-content:center;color:#f
 /* telas vazias e acesso */
 .vazio{background:#fff;border:1px solid var(--line);border-radius:12px;padding:2.5rem 1.5rem;text-align:center;color:var(--mut)}
 .vazio strong{display:block;color:var(--ink);font-size:1.125rem;margin-bottom:.35rem}
-.st-key-inicio{max-width:720px;margin:8vh auto 0}
+.st-key-inicio{max-width:720px;margin:6vh auto 0}
+.st-key-inicio img.logo-inicio{display:block;width:72px;height:72px;margin:0;border-radius:0;object-fit:contain}
+.st-key-acesso img.logo-acesso{display:block;width:280px;max-width:100%;height:auto;margin:0 0 .5rem;border-radius:0;object-fit:contain}
 .st-key-acesso{max-width:380px;margin:12vh auto 0}
 
 /* conversa */

@@ -5,6 +5,7 @@ import time
 import streamlit as st
 
 from agente.infra import secret
+from agente.ui.marca import MARCA, logo_html
 
 
 def liberado():
@@ -20,7 +21,7 @@ def exigir_senha():
     if st.session_state.get("acesso_ok"):
         return True
     with st.container(key="acesso"):
-        st.title("Agente Imobiliário")
+        st.markdown(logo_html(MARCA, "logo-acesso"), unsafe_allow_html=True)
         with st.form("acesso_form"):
             digitada = st.text_input("Senha", type="password", autocomplete="current-password")
             if st.form_submit_button("Entrar", type="primary", width="stretch"):
