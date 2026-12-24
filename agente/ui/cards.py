@@ -2,6 +2,7 @@
 import html as htmllib
 
 from agente.busca.filtros import brl
+from agente.titulos import titulo_limpo
 
 
 def money_html(v, fin):
@@ -27,7 +28,7 @@ def card_html(i, o, fin):
     quartos, vagas = o.get("quartos"), o.get("vagas")
     parts = [
         '<div class="card"><div class="card-top">',
-        f'<div class="rank">{i}</div><h4>{e(o.get("titulo") or "Imóvel")}</h4>',
+        f'<div class="rank">{i}</div><h4>{e(titulo_limpo(o))}</h4>',
         f'<span class="pill">{e(o["fonte"])}</span></div>',
         '<div class="stats">',
         f'<div class="stat"><div class="lbl">{"Aluguel" if fin == "alugar" else "Valor"}</div>'
@@ -43,6 +44,10 @@ def card_html(i, o, fin):
         f'<div class="why">{e(o.get("motivo", ""))}</div>',
     ]
     pills = []
+    if o.get("endereco"):
+        pills.append(f'<span class="pill">📍 {e(o["endereco"])}</span>')
+    for x in o.get("proximidade") or []:
+        pills.append(f'<span class="pill">🚶 {e(x["texto"])}</span>')
     if o.get("tipo_detectado"):
         pills.append(f'<span class="pill">🏷️ {e(o["tipo_detectado"])}</span>')
     est = o.get("estado") or {}

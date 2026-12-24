@@ -15,6 +15,9 @@ O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido na bar
 | `agente/busca/` | `web.py` (buscadores e leitura de anúncios), `coleta.py` (coletores diretos, API glue, Apify), `filtros.py` (preço, área, tipo, descarte), `grafo.py` (nós do grafo) |
 | `agente/pagamento.py` | Cálculos de à vista, financiamento SAC/Price, consórcio, CET e comparativo. Sem Streamlit |
 | `agente/reforma.py` | Reforma, sem Streamlit: lê descrição/fotos/idade do anúncio, classifica o estado do imóvel e monta os pacotes leve, médio e completo com custo por m² e prazo |
+| `agente/proximidade.py` | Locais de referência: distância do anúncio até eles (coordenada do portal ou OpenStreetMap) e pontos no ranking |
+| `agente/titulos.py` | Nome dos imóveis sem códigos nem texto interno da página, e leitura do endereço |
+| `agente/sugestoes.py` | Perguntas para refinar a próxima busca |
 | `agente/persistencia.py` | Carrinho, conversa, histórico de buscas e custos em banco (SQLite ou Postgres/Supabase) |
 | `agente/llm.py`, `agente/motor.py`, `agente/infra.py`, `agente/eficiencia.py` | Chamadas de IA, motor do grafo, cache/secrets e cálculo de custo por consulta |
 | `agente/ui/` | HTML dos cards, CSS e formatação |
@@ -121,6 +124,12 @@ Qualquer erro em um nó desvia para o nó `fail`, que mostra uma mensagem amigá
 - **Sem valor ou área:** o card mostra "Não informado" ou "Não confirmada" e um aviso. A resposta do chat informa quantas opções vieram sem valor.
 - **Finalidade:** se o usuário não disser, é inferida pelo valor (até R$ 20 mil = aluguel; acima = compra) e isso é avisado na resposta.
 - Todos os descartes, com o motivo, aparecem em **Debug > Descartados**.
+
+### Locais de referência e perguntas de refinamento
+
+- Escreva no chat os lugares perto dos quais quer ficar ("perto do metrô Faria Lima e do Parque Ibirapuera", até 3). Cada anúncio ganha pontos pela distância em linha reta (até 500 m +4, 1 km +3, 2 km +2, 3,5 km +1) ou por citar o lugar no texto (+3).
+- A coordenada vem do portal quando existe (ZAP, Viva Real, Chaves na Mão). Nos demais, a rua do anúncio é localizada no OpenStreetMap (Nominatim), que recebe o nome da referência, a rua, o bairro e a cidade. Limites: 1 consulta por segundo, 25 ruas e 30 s por busca, com cache de 24 h.
+- Depois dos resultados, o app sugere até 3 perguntas (reforma, idade do prédio, referências, vagas, quartos). As respostas por botão refazem a busca e mudam o ranking.
 
 ## 5. Otimização de custo e velocidade
 
