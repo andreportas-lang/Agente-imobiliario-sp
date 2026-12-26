@@ -1,5 +1,5 @@
 """
-Agente Imobiliário — Streamlit + grafo de execução (OpenAI ou Claude)
+Agente Imobiliário — Streamlit + grafo de execução (Claude ou OpenAI)
 
 Fluxo (grafo):
   extract ─► [conversa] ─► answer ─► END
@@ -133,25 +133,29 @@ def test_key(provider):
 # Só campos simples podem usar o prefixo aj_ (botões e tabelas editáveis não aceitam valor gravado).
 for _k in [k for k in ss if str(k).startswith("aj_")]:
     ss[_k] = ss[_k]
-CHAVES_IA = {"OpenAI": "OPENAI_API_KEY", "Claude": "ANTHROPIC_API_KEY"}
+CHAVES_IA = {"Claude": "ANTHROPIC_API_KEY", "OpenAI": "OPENAI_API_KEY"}  # a primeira é o provedor padrão
+PADRAO_IA = "claude"  # muda quando o padrão muda: escolhas gravadas sob o padrão anterior deixam de valer
 
 
 def ia_inicial():
-    """Provedor e modelo no início da sessão: a última escolha gravada; sem chave dela, o provedor que tiver chave."""
+    """Provedor e modelo no início da sessão: a última escolha gravada; sem chave dela, o Claude (Haiku) ou, se só
+    houver chave da OpenAI, a OpenAI."""
     escolha = usage_load().get("ia") or {}
+    if escolha.get("padrao") != PADRAO_IA:
+        escolha = {}
     for p, opcoes in MODEL_OPTIONS.items():
         if escolha.get(f"aj_modelo_{p}") in opcoes + [OTHER]:
             ss.setdefault(f"aj_modelo_{p}", escolha[f"aj_modelo_{p}"])
             ss.setdefault(f"aj_modelo_id_{p}", str(escolha.get(f"aj_modelo_id_{p}") or ""))
     com_chave = [p for p, k in CHAVES_IA.items() if secret(k)]
     p = escolha.get("aj_provider")
-    return p if p in com_chave else (com_chave or ["OpenAI"])[0]
+    return p if p in com_chave else (com_chave or list(CHAVES_IA))[0]
 
 
 def gravar_ia():
     """Ao mudar provedor ou modelo em Ajustes: vale também nas próximas visitas."""
     u = usage_load()
-    u["ia"] = {k: ss[k] for k in ss if k == "aj_provider" or str(k).startswith("aj_modelo_")}
+    u["ia"] = {k: ss[k] for k in ss if k == "aj_provider" or str(k).startswith("aj_modelo_")} | {"padrao": PADRAO_IA}
     usage_save(u)
 
 
@@ -845,7 +849,7 @@ def ajustes_gerais():
                        "Ligue se algum site bloquear a verificação e você quiser ver esses anúncios mesmo assim.")
     with b:
         st.header("Inteligência artificial", anchor=False)
-        st.radio("Provedor", ["OpenAI", "Claude"], horizontal=True, key="aj_provider", on_change=gravar_ia)
+        st.radio("Provedor", list(CHAVES_IA), horizontal=True, key="aj_provider", on_change=gravar_ia)
         if not secret(CHAVES_IA[provider]):
             st.warning(f"A chave da {provider} não está configurada (secret {CHAVES_IA[provider]}).")
         sel = st.selectbox(

@@ -2,7 +2,7 @@
 
 App em Python que funciona como um corretor virtual. O usuário informa **bairro, valor e tamanho** do imóvel (e, opcionalmente, quartos, vagas, pet etc.). O agente busca anúncios em portais (QuintoAndar, Loft, Viva Real, Tamaras, ZAP, Imovelweb, Chaves na Mão, OLX, Pilar Homes, Thura e outros que encontrar na web) e devolve as **3 opções mais aderentes**, com link direto para o anúncio.
 
-O provedor de IA pode ser **OpenAI** ou **Claude (Anthropic)**, escolhido em **Ajustes**. A escolha fica gravada; na primeira visita, o app usa o provedor que tiver chave configurada.
+O provedor de IA pode ser **Claude (Anthropic)** ou **OpenAI**, escolhido em **Ajustes**. O padrão é o Claude Haiku; se só houver chave da OpenAI, o app usa a OpenAI. A escolha feita em Ajustes fica gravada.
 
 ---
 

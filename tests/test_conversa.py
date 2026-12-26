@@ -71,7 +71,7 @@ def test_conversa_sem_ia_busca_mesmo_assim(app, mensagens):
     at = app()
     for m in mensagens:
         s = enviar(at, m)
-        assert "A IA não respondeu" in s["reply"] and "chave da OpenAI não está configurada" in s["reply"]
+        assert "A IA não respondeu" in s["reply"] and "chave da Claude não está configurada" in s["reply"]
     assert not s["missing"] and len(s["top3"]) == 3 and "Encontrei **3 opções**" in s["reply"]
 
 
@@ -84,7 +84,26 @@ def test_escolha_de_provedor_vale_na_proxima_visita(app, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "chave-de-teste")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-de-teste")
     u = P.usage_load()
-    u["ia"] = {"aj_provider": "Claude", "aj_modelo_Claude": "claude-sonnet-5-5"}
+    u["ia"] = {"aj_provider": "Claude", "aj_modelo_Claude": "claude-sonnet-5-5", "padrao": "claude"}
     P.usage_save(u)
     at = app()
     assert (at.session_state["aj_provider"], at.session_state["aj_modelo_Claude"]) == ("Claude", "claude-sonnet-5-5")
+
+
+def test_padrao_e_claude_haiku(app, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "chave-de-teste")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-de-teste")
+    u = P.usage_load()
+    u["ia"] = {"aj_provider": "OpenAI"}  # gravado quando a OpenAI ainda era o padrão
+    P.usage_save(u)
+    at = app()
+    assert (at.session_state["aj_provider"], at.session_state["aj_modelo_Claude"]) == ("Claude", "claude-haiku-5-5")
+
+
+def test_escolher_openai_em_ajustes_continua_valendo(app, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "chave-de-teste")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-de-teste")
+    u = P.usage_load()
+    u["ia"] = {"aj_provider": "OpenAI", "padrao": "claude"}
+    P.usage_save(u)
+    assert app().session_state["aj_provider"] == "OpenAI"

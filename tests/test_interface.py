@@ -109,6 +109,6 @@ def test_logo_e_titulo_da_aba(tmp_path, monkeypatch, senha, pagina):
         at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=60).run()
         assert not at.exception and any('class="logo-' in m.value for m in at.markdown)
         assert [c["page_title"] for c in chamadas] == [f"{pagina} · Agente Imobiliário"]
-        assert Path(chamadas[0]["page_icon"]).read_bytes().startswith(b"\x89PNG")
+        assert chamadas[0]["page_icon"].startswith("data:image/png;base64,iVBOR")
     finally:
         P.reset()
