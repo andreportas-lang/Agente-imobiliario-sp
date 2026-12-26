@@ -55,10 +55,16 @@ def llm(state, node, system, user, max_tokens=600, as_json=False, images=None):
             raise RuntimeError("ANTHROPIC_API_KEY não encontrada nos secrets.")
         import anthropic
 
+        kw = {}
+        if model == "claude-haiku-5-5":
+            # O Haiku 5.5 pensa antes de responder e isso conta em max_tokens: esforço baixo e folga no limite.
+            max_tokens = max(max_tokens, 4000)
+            kw["extra_body"] = {"output_config": {"effort": "low"}}
         r, hdr = call_raw(anthropic.Anthropic(api_key=key).messages,
             model=model,
             max_tokens=max_tokens,
             system=system,
+            **kw,
             messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "url", "url": u}} for u in images] +
                        [{"type": "text", "text": user}] if images else user}],
         )
